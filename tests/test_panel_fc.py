@@ -725,16 +725,15 @@ try:
     kontrol("ON KABUL: 650 px asgarili komsu sutunu gercekten genis tutuyor",
             d3.width() > HEDEF + 50, d3.width())
 
-    # Simdi asil is: genisligi_ayarla komsunun ELLE konmus asgarisini
-    # gevsetip hedefe ulasmali.
+    # genisligi_ayarla komsunun ELLE konmus asgarisine DOKUNMAMALI: baska
+    # bir panelin davranisini kalici degistirmek bizim isimiz degil
+    # (FreeCAD bakimcilari, FreeCAD/Addons#194).
     _dock.genisligi_ayarla(mw3, d3)
     for _ in range(4):
         app.processEvents()
     _yaz("       genisligi_ayarla sonrasi: %d px" % d3.width())
-    kontrol("elle asgarili komsuya ragmen hedefe ulasiyor",
-            abs(d3.width() - HEDEF) <= 12, d3.width())
-    kontrol("komsunun asgarisi gercekten gevsetildi",
-            k3.widget().minimumWidth() == 0, k3.widget().minimumWidth())
+    kontrol("komsunun elle konmus asgarisine dokunulmadi",
+            k3.widget().minimumWidth() == 650, k3.widget().minimumWidth())
     mw3.close()
 
     # Asgari ICERIKTEN geliyorsa dokunmuyoruz (komsuyu kalici maximumWidth

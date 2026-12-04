@@ -2,6 +2,9 @@
 
 **An AI assistant that lives inside FreeCAD — and measures its work instead of guessing.**
 
+> **Windows only (10 / 11) for now.** macOS and Linux are not supported yet
+> ([#1](https://github.com/furkanbulus123/KediCAD/issues/1)).
+
 https://github.com/user-attachments/assets/2cfa3f8e-b67b-40ed-ae7c-c576d6d24644
 
 You draw. You ask. KediCAD continues on the same live document. You keep going.
@@ -34,7 +37,7 @@ Nothing is exported, nothing is lost, and every AI step is one `Ctrl+Z` away.
 
 ## Requirements
 
-- Windows 10 / 11
+- **Windows 10 / 11 only** — macOS and Linux are not supported yet
 - [FreeCAD 1.1](https://www.freecad.org/downloads.php) (1.0 and older will not work)
 - [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code), signed in with a Claude Pro or Max plan
 
@@ -100,12 +103,15 @@ runs only when you press **Run**, so read it first; a document from someone else
 could contain instructions meant for the AI.
 
 Anthropic's [privacy policy](https://www.anthropic.com/legal/privacy) applies to
-that data. Everything else stays on your machine, inside the addon folder:
+that data. Everything else stays on your machine, in FreeCAD's user data
+folder (`%APPDATA%\FreeCAD\v1-1\KediCAD`), so updating the addon does not
+delete it:
 
-- `LOG/` — plain-text chat logs (open them with the **History** button in the panel)
-- `.kedicad-backups/` — a copy of your document saved before the first AI change
+- `LOG\` — plain-text chat logs (open them with the **History** button in the panel)
+- `backups\` — a copy of your document saved before the first AI change
 
-Delete either folder at any time.
+Delete either folder at any time. (Up to v0.4.0 these lived inside the addon
+folder; KediCAD moves them over on first start.)
 
 ## Troubleshooting
 

@@ -68,7 +68,7 @@ class SohbetGunlugu:
 
         cevre = os.environ.get("KEDICAD_LOG_DIR", "").strip()
         self._kok = Path(kok) if kok else Path(
-            cevre or (config.eklenti_dizini() / "LOG"))
+            cevre or config.log_dizini())
         self._dosya: Path | None = None
         self._oturum = ""
         self._kapali = False        # once it fails we never try again

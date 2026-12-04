@@ -267,6 +267,40 @@ try:
 except Exception:
     kontrol("izin / yalitim", False, traceback.format_exc(limit=4))
 
+yaz("5e) kullanici verisi eklenti klasorunun DISINDA (guncelleme silmesin)")
+try:
+    import tempfile as _tf
+    from pathlib import Path as _P
+    from kedicad import config as _ayar
+    import FreeCAD as _App
+    _ud = str(_P(_App.getUserAppDataDir()).resolve())
+    _yd = str(_ayar.yedek_dizini().resolve())
+    _ld = str(_ayar.log_dizini().resolve())
+    _ek = str(_ayar.eklenti_dizini().resolve())
+    kontrol("yedekler FreeCAD kullanici veri klasorunde",
+            _yd.startswith(_ud) and not _yd.startswith(_ek), _yd)
+    kontrol("sohbet kayitlari FreeCAD kullanici veri klasorunde",
+            _ld.startswith(_ud) and not _ld.startswith(_ek), _ld)
+    _eski = _P(_tf.mkdtemp(prefix="kedicad_eski_"))
+    _yeni = _P(_tf.mkdtemp(prefix="kedicad_yeni_"))
+    (_eski / ".kedicad-backups").mkdir()
+    (_eski / ".kedicad-backups" / "a.FCStd").write_text("A")
+    (_eski / "LOG").mkdir()
+    (_eski / "LOG" / "k.txt").write_text("K")
+    (_eski / "LOG" / "ayni.txt").write_text("ESKI")
+    (_yeni / "LOG").mkdir()
+    (_yeni / "LOG" / "ayni.txt").write_text("YENI")
+    _n = _ayar.eski_verileri_tasi(_eski, _yeni)
+    kontrol("eski yedek ve kayit tasindi", _n == 2, _n)
+    kontrol("yedek yeni yerde", (_yeni / "backups" / "a.FCStd").read_text() == "A")
+    kontrol("hedefte olan dosyanin USTUNE yazilmadi",
+            (_yeni / "LOG" / "ayni.txt").read_text() == "YENI")
+    kontrol("bosalan eski klasor silindi", not (_eski / ".kedicad-backups").exists())
+    kontrol("dolu eski klasor kaldi", (_eski / "LOG" / "ayni.txt").exists())
+    kontrol("ikinci cagri bir sey yapmaz", _ayar.eski_verileri_tasi(_eski, _yeni) == 0)
+except Exception:
+    kontrol("kullanici verisi", False, traceback.format_exc(limit=4))
+
 yaz("6) claude.exe bulunabiliyor mu")
 try:
     from kedicad import locate

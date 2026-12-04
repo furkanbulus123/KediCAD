@@ -100,7 +100,7 @@ def kok(kok_dizin: Path | None = None) -> Path:
         return Path(cevre)
     from . import config
 
-    return config.eklenti_dizini() / "LOG"
+    return config.log_dizini()
 
 
 def listele(kok_dizin: Path | None = None, azami: int = 60) -> list:

@@ -345,13 +345,81 @@ def gecici_dizini() -> Path:
     return d
 
 
+# Folders inside the addon folder that held user data until v0.4.0.
+# (old name inside the addon folder, new name inside veri_dizini())
+_ESKI_VERI = ((".kedicad-backups", "backups"),
+              (".caddy-backups", "backups"),
+              ("LOG", "LOG"))
+_veri_tasindi = False
+
+
+def veri_dizini() -> Path:
+    """Where the user's own data lives: backups and chat logs.
+
+    NOT the addon folder. The Addon Manager replaces that folder on every
+    update, so anything kept there was lost with each new version (pointed
+    out by the FreeCAD maintainers, FreeCAD/Addons#194). FreeCAD's user data
+    folder survives updates: %APPDATA%/FreeCAD/v1-1/KediCAD on Windows.
+    """
+    try:
+        import FreeCAD as App
+        d = Path(App.getUserAppDataDir()) / "KediCAD"
+    except Exception:                                            # noqa: BLE001
+        d = eklenti_dizini()          # outside FreeCAD (plain unit tests)
+    d.mkdir(parents=True, exist_ok=True)
+    global _veri_tasindi
+    if not _veri_tasindi:
+        _veri_tasindi = True
+        try:
+            eski_verileri_tasi(eklenti_dizini(), d)
+        except Exception:                                        # noqa: BLE001
+            pass
+    return d
+
+
+def eski_verileri_tasi(eski_kok: Path, yeni_kok: Path) -> int:
+    """Moves backups and logs out of the addon folder, once.
+
+    An item is moved only if nothing with that name exists at the target, so
+    nothing is ever overwritten; an old folder left empty is removed.
+    Returns how many items were moved.
+    """
+    import shutil
+
+    if Path(eski_kok).resolve() == Path(yeni_kok).resolve():
+        return 0
+    n = 0
+    for eski_ad, yeni_ad in _ESKI_VERI:
+        eski = Path(eski_kok) / eski_ad
+        if not eski.is_dir():
+            continue
+        yeni = Path(yeni_kok) / yeni_ad
+        yeni.mkdir(parents=True, exist_ok=True)
+        for oge in list(eski.iterdir()):
+            hedef = yeni / oge.name
+            if hedef.exists():
+                continue
+            shutil.move(str(oge), str(hedef))
+            n += 1
+        try:
+            eski.rmdir()               # only succeeds if it is empty
+        except OSError:
+            pass
+    return n
+
+
 def yedek_dizini() -> Path:
     """Copies of the document from before the first AI change (see executor._yedek_al).
 
     The second safety layer. Damage can pile up over a long session and the
     Ctrl+Z stack may not reach back far enough; the copy in this folder is
-    the last resort.
+    the last resort — so it must survive an addon update (see veri_dizini).
     """
-    d = eklenti_dizini() / ".kedicad-backups"
+    d = veri_dizini() / "backups"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def log_dizini() -> Path:
+    """Root of the chat logs, unless KEDICAD_LOG_DIR overrides it (tests)."""
+    return veri_dizini() / "LOG"

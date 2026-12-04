@@ -1080,35 +1080,6 @@ class KediCADPanel(QtWidgets.QWidget):
 TOLERANS = 8
 
 
-def _engelleyen_komsular(mw, dock, hedef: int) -> list:
-    """Finds the neighbouring docks that keep the column wider than the target.
-
-    Docks in the same dock area, visible, not floating and not us, whose
-    minimum width is LARGER than the target. Returns `(dock, minimum,
-    explicit_minimum)` triples; `explicit_minimum` is the minimumWidth set BY
-    HAND on the inner widget (0 means the minimum comes from the content).
-    """
-    engel = []
-    try:
-        alan = mw.dockWidgetArea(dock)
-    except Exception:                                            # noqa: BLE001
-        return engel
-    for d in mw.findChildren(QtWidgets.QDockWidget):
-        if d is dock or not d.isVisible() or d.isFloating():
-            continue
-        try:
-            if mw.dockWidgetArea(d) != alan:
-                continue
-            asgari = d.minimumSizeHint().width()
-            if asgari <= hedef:
-                continue
-            ic = d.widget()
-            engel.append((d, asgari, ic.minimumWidth() if ic else 0))
-        except Exception:                                        # noqa: BLE001
-            continue
-    return engel
-
-
 def _asgari_dokumu(kok, adet: int = 10) -> list:
     """WHO sets the panel's minimum width — line by line.
 
@@ -1185,36 +1156,6 @@ def _kenardaki_docklar(mw, dock) -> list:
     return liste
 
 
-def _komsulari_gevset(mw, dock, hedef: int) -> list:
-    """Removes the hand-set minimum width of the blocking neighbours.
-
-    We only touch it if `minimumWidth` was set explicitly: setting it to 0
-    drops the widget to its own content minimum (minimumSizeHint). We don't
-    touch a minimum that comes from content — measured, the only trick
-    there would be putting a permanent `maximumWidth` on the neighbour, and
-    that would stop the user from ever widening that panel again; we don't
-    cage FreeCAD's own panel for the sake of ours. So we behave honestly
-    and write a WARNING.
-
-    We DO NOT UNDO the loosening — measured: once it is put back the column
-    instantly jumps back to its old width. Its only lasting effect is that
-    that panel can be dragged narrower.
-
-    Returns the names of what it loosened (so they get logged).
-    """
-    gevsetilen = []
-    for d, _asgari, acik in _engelleyen_komsular(mw, dock, hedef):
-        if acik <= 0:
-            continue
-        try:
-            d.widget().setMinimumWidth(0)
-            gevsetilen.append("%s (%dpx)"
-                              % (d.objectName() or d.windowTitle(), acik))
-        except Exception:                                        # noqa: BLE001
-            continue
-    return gevsetilen
-
-
 def genisligi_ayarla(mw, dock) -> None:
     """Sizes the panel to `PanelYuzde` percent of the main window.
 
@@ -1243,11 +1184,11 @@ def genisligi_ayarla(mw, dock) -> None:
     514". The old code let it pass SILENTLY, because it only checked OUR
     OWN minimum (346 < 514, assumed no problem).
 
-    Fix: if the target could not be reached, we loosen the minimum width of
-    the blocking neighbour's inner widget and try once more. We DO NOT UNDO
-    the loosening — measured: once it is put back the column instantly
-    jumps to 650 px. So the loosening is permanent; all it does is let the
-    user (and us) drag that panel narrower. We log what we did.
+    We DO NOT touch the neighbour. An earlier version cleared the
+    neighbour's minimum width so ours could win; that changed another
+    panel's behaviour for good, which is not ours to decide (FreeCAD
+    maintainers, FreeCAD/Addons#194). The column stays as wide as the
+    neighbour needs and the user can drag it.
 
     The result is written to the LOG. If the target still could not be
     reached, that is now a WARNING — saying "I set it" and moving on would
@@ -1264,13 +1205,8 @@ def genisligi_ayarla(mw, dock) -> None:
         def _rapor():
             g = dock.width()
             if g > hedef + TOLERANS:
-                gevsetilen = _komsulari_gevset(mw, dock, hedef)
-                if gevsetilen:
-                    mw.resizeDocks([dock], [hedef], QtCore.Qt.Horizontal)
-                    QtCore.QTimer.singleShot(0, lambda: _son_rapor(gevsetilen))
-                    return
-                # NO NEIGHBOUR IS BLOCKING but the panel is still wide. Only
-                # one explanation is left: the layout settled AFTER US and
+                # Still wide. Either a neighbour needs the room (left as it
+                # is, see above) or the layout settled AFTER US and
                 # had the last word. FreeCAD saves the dock layout when it
                 # closes; when the panel is added, Qt restores that saved
                 # width and overwrites our one-off `resizeDocks` call. So we
@@ -1285,11 +1221,11 @@ def genisligi_ayarla(mw, dock) -> None:
                     mw.resizeDocks([dock], [hedef], QtCore.Qt.Horizontal)
                     QtCore.QTimer.singleShot(0, _rapor)
                     return
-            _son_rapor([])
+            _son_rapor()
 
         _rapor.kalan = 2
 
-        def _son_rapor(gevsetilen):
+        def _son_rapor():
             g = dock.width()
             pay = (100.0 * g / mw.width()) if mw.width() else 0.0
             # SILENT. This line used to show up in the Report view on every
@@ -1301,9 +1237,6 @@ def genisligi_ayarla(mw, dock) -> None:
             # they break.
             log.ayik(f"panel width: target {hedef}px ({yuzde}%), "
                      f"minimum {asgari}px, actual {g}px ({pay:.0f}%)")
-            if gevsetilen:
-                log.ayik("neighbouring docks whose minimum was loosened for "
-                         "the panel: " + ", ".join(gevsetilen))
             if g > hedef + TOLERANS:
                 # FULL DUMP ON FAILURE. Only the "blocking" neighbours used
                 # to be written; when none exceeded the target, the line said
