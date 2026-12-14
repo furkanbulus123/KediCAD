@@ -26,9 +26,19 @@ _KW = {
 }
 
 
+# Functions whose keywords are NAMES THE MODEL CHOSE, not parameters: only
+# their real parameters are translated. Measured (LOG/2026-12-14_514615c5):
+# dimension_table(thickness=1.5) was written to the sheet as "kalinlik", so
+# "Olculer.thickness" did not exist and the pad came out empty, twice.
+_SERBEST_ADLI = {"dimension_table": {"echo"}}
+
+
 def _sar(fn, ad: str):
+    izinli = _SERBEST_ADLI.get(ad)
+
     def sarmal(*a, **k):
-        return fn(*a, **{_KW.get(x, x): v for x, v in k.items()})
+        return fn(*a, **{(_KW.get(x, x) if izinli is None or x in izinli
+                          else x): v for x, v in k.items()})
     sarmal.__name__ = ad
     sarmal.__doc__ = fn.__doc__
     return sarmal

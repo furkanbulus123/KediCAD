@@ -418,6 +418,10 @@ def olcu_tablosu(_ad: str = TABLO_ADI, yaz: bool = True, **degerler):
         bagla(govde, "Radius", "Olculer.cap / 2")
 
     Measured: setAlias + setExpression works, Radius = 27.75 mm.
+
+    A name FreeCAD refuses as an alias raises ValueError. It used to be one
+    printed line; the missing name then surfaced much later as an empty
+    shape with no visible reason.
     """
     doc = App.ActiveDocument
     if doc is None:
@@ -454,8 +458,12 @@ def olcu_tablosu(_ad: str = TABLO_ADI, yaz: bool = True, **degerler):
             sh.setAlias(f"B{r}", str(ad))
             yazilan.append(f"{ad}={deger}")
         except Exception as e:                                   # noqa: BLE001
-            if yaz:
-                print(f"    could not write {ad}: {e}")
+            raise ValueError(
+                f"dimension_table: FreeCAD does not accept {ad!r} as a name "
+                f"({e}). Units and constants (h, l, m, s, g, min, e, pi), "
+                "cell addresses (AB12) and non-English letters are reserved. "
+                "Use a descriptive name such as 'height' or 'body_len'."
+            ) from None
 
     try:
         doc.recompute()

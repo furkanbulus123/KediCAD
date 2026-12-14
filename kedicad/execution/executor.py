@@ -533,6 +533,30 @@ class _NamespaceKorumasi:
         self._acik = False
 
 
+def _hesaplanamayanlar(doc, azami: int = 5) -> str:
+    """Objects FreeCAD could not compute, with FreeCAD's own reason.
+
+    A failed recompute does not raise. The code only crashes later, on the
+    empty result ("shape is invalid"), and that message says nothing about
+    the cause. Measured (LOG/2026-12-14_514615c5): the real reason,
+    "Property 'thickness' not found", cost one extra AI turn to find.
+    """
+    satir = []
+    try:
+        for o in doc.Objects:
+            if "Invalid" not in (o.State or ()):
+                continue
+            neden = " ".join(str(o.getStatusString()).split())
+            satir.append(f"  {o.Name} ({o.TypeId}): {neden[:300]}")
+            if len(satir) >= azami:
+                break
+    except Exception:                                            # noqa: BLE001
+        pass
+    if not satir:
+        return ""
+    return "FreeCAD could not compute:\n" + "\n".join(satir)
+
+
 class CodeExecutor:
     """The executor that lives for the duration of one chat session."""
 
@@ -765,8 +789,14 @@ class CodeExecutor:
             App.closeActiveTransaction(False)          # commit
             basarili, iz = True, ""
         except BaseException:
+            iz = traceback.format_exc()
+            # Read BEFORE the abort: it removes the very objects that know
+            # why they failed.
+            sebep = _hesaplanamayanlar(doc)
             App.closeActiveTransaction(True)           # abort -> one clean undo
-            basarili, iz = False, traceback.format_exc()
+            basarili = False
+            if sebep:
+                iz = sebep + "\n\n" + iz
         finally:
             # A leaked observer fires on every user action.
             izleyici.coz()

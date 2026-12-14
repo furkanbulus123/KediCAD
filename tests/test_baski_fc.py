@@ -226,6 +226,34 @@ kontrol("varsayilan yol degismedi (en genis duz yuz)",
 # ===================================================== 4. sweep
 bolum("sweep — modelin hangi degerde kirildigi")
 
+# LOG/2026-12-14_514615c5: "thickness" tabloya "kalinlik" diye yaziliyordu,
+# cunku parametre cevirisi modelin SECTIGI adlara da uygulaniyordu.
+from kedicad.execution import api_en as _api
+_adlar = sorted(set(_api._KW) - {"echo"})
+_od = App.newDocument("OlcuAdTest")
+App.setActiveDocument(_od.Name)
+s = kos("dimension_table(echo=False, **{a: 1.5 for a in %r})\n" % _adlar,
+        "cevrilen adlar")
+_tb = _od.getObject("Olculer")
+_eksik = [a for a in _adlar if _tb is None or not _tb.getCellFromAlias(a)]
+kontrol("olcu adlari CEVRILMEDEN yaziliyor (%d ad)" % len(_adlar),
+        s.basarili and not _eksik, _eksik or s.hata_izi[-300:])
+s = kos("dimension_table(h=10)\n", "birim adi")
+kontrol("birim olan ad ACIK hata veriyor",
+        not s.basarili and "does not accept 'h'" in s.hata_izi,
+        s.hata_izi[-300:])
+s = kos("b = doc.addObject('Part::Box', 'Bos')\n"
+        "b.setExpression('Length', 'Olculer.yokki')\n"
+        "doc.recompute()\nraise RuntimeError('shape is invalid')\n", "sebep")
+kontrol("hatada FreeCAD'in KENDI sebebi de yaziyor",
+        "Bos (Part::Box)" in s.hata_izi and "yokki" in s.hata_izi,
+        s.hata_izi[:300])
+kontrol("hata kimligi yine son satir (onarim sayaci bozulmadi)",
+        s.hata_izi.strip().splitlines()[-1] == "RuntimeError: shape is invalid",
+        s.hata_izi[-200:])
+App.closeDocument(_od.Name)
+App.setActiveDocument(doc.Name)
+
 s = kos("dimension_table(r=2)\n"
         "k = doc.addObject('Part::Box', 'Kutu')\n"
         "c = doc.addObject('Part::Cylinder', 'Silindir')\n"
