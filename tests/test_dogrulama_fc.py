@@ -412,6 +412,75 @@ _yaz("       cakisma taramasi dahil dogrulama: %.3f sn (%d nesnelik belge)"
      % (_sure, len(_cd.Objects)))
 kontrol("tarama turu yavaslatmiyor (< 0.3 sn)", _sure < 0.3, _sure)
 
+bolum("cakisma ve mesafe BELGE koordinatinda (Part/Body konumu)")
+# OLCULEN SENARYO (2026-12-14): 20 mm arayla duran iki govdenin uclari bes
+# kez "FULLY BURIED" dendi; Part icinde 5 mm giren kutulara "85 mm" dendi.
+_kd = App.newDocument("KonumTest")
+
+
+def _partli(ad, part_x, kutu_x, tip="Part::Box"):
+    _p = _kd.addObject("App::Part", "P" + ad)
+    _p.Placement = App.Placement(_V(part_x, 0, 0), App.Rotation())
+    _k = _kd.addObject(tip, ad)
+    if tip == "Mesh::Feature":
+        import Mesh as _M
+        _k.Mesh = _M.createBox(10, 10, 10)
+    _p.addObject(_k)
+    _k.Placement = App.Placement(_V(kutu_x, 0, 0), App.Rotation())
+    return _k
+
+
+def _govde(ad, x):
+    _b = _kd.addObject("PartDesign::Body", ad)
+    _f = _b.newObject("PartDesign::AdditiveBox", ad + "Kutu")
+    _f.Length = _f.Width = _f.Height = 10
+    _b.Placement = App.Placement(_V(x, 200, 0), App.Rotation())
+    return _b, _f
+
+
+_pa, _pb = _partli("PA", 0, 0), _partli("PB", 100, -95)
+_g1, _f1 = _govde("G1", 0)
+_g2, _f2 = _govde("G2", 30)
+_kd.recompute()
+_d = _olcum._cift_olc(_pa, _pb)
+kontrol("Part icinde giren kutular yakalandi (500 mm3)",
+        _d["gecis"] and abs(_d["hacim"] - 500) < 1e-3, _d["satir"])
+kontrol("bbox on elemesi de onlari ELEMIYOR",
+        _olcum._bbox_kesisiyor_mu(_pa, _pb))
+kontrol("mesafe 0", _olcum.mesafe(_pa, _pb, yaz=False)["mesafe"] < 1e-7)
+kontrol("olcmek nesnenin KONUMUNU degistirmiyor",
+        abs(_pb.Shape.BoundBox.XMin + 95) < 1e-6
+        and abs(_pb.Placement.Base.x + 95) < 1e-9
+        and abs(_pb.getParentGeoFeatureGroup().Placement.Base.x - 100) < 1e-9,
+        (_pb.Shape.BoundBox, _pb.Placement))
+_d = _olcum._cift_olc(_f1, _f2)
+kontrol("ayri govdelerin ozellikleri 20 mm uzak",
+        not _d["gecis"] and abs(_d["mesafe"] - 20) < 1e-6, _d["satir"])
+_rk = dg.dogrula(_kd, ["G2", "G2Kutu"])
+kontrol("host taramasi yanlis alarm vermiyor",
+        not any("intersects" in str(b) for b in _rk.bulgular),
+        [str(b) for b in _rk.bulgular])
+kontrol("govde kendi ucuyla cakismiyor (belge taramasi)",
+        len(_olcum.cakisma_kontrol(yaz=False)["gecisler"]) == 1,
+        _olcum.cakisma_kontrol(yaz=False)["satir"])
+kontrol("odak govdenin ICINDEKI ozellikken de",
+        not _olcum.cakisma_kontrol(odak=_f1, yaz=False)["gecisler"],
+        _olcum.cakisma_kontrol(odak=_f1, yaz=False)["satir"])
+_g2.Placement = App.Placement(_V(8, 200, 0), App.Rotation())
+_kd.recompute()
+_olcum.bildirilen_gecisleri_sifirla()
+_rk = dg.dogrula(_kd, ["G2Kutu"])
+_kb = [str(b) for b in _rk.bulgular if "intersects" in str(b)]
+kontrol("govdeler GERCEKTEN girince TEK bulgu, govde adiyla",
+        len(_kb) == 1 and "200 mm3" in _kb[0] and "Kutu" not in _kb[0], _kb)
+_m1 = _partli("M1", 0, 400, "Mesh::Feature")
+_m2 = _partli("M2", 50, 400, "Mesh::Feature")
+_kd.recompute()
+kontrol("mesh'te de Part konumu katiliyor",
+        abs(_olcum.mesafe(_m1, _m2, yaz=False)["mesafe"] - 40) < 1e-3,
+        _olcum.mesafe(_m1, _m2, yaz=False))
+App.closeDocument(_kd.Name)
+
 bolum("katman kurali — dogrulama.py Qt gormemeli")
 _kaynak = os.path.join(KOK, "kedicad", "execution", "dogrulama.py")
 with open(_kaynak, encoding="utf-8") as f:

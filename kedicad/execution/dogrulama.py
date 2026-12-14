@@ -469,7 +469,10 @@ def _cakisma_taramasi(doc, adlar, rapor: "Rapor",
     t0 = time.time()
     from . import kesif as _kesif
 
+    # A feature is measured as its BODY, once (see kesif.govdesi).
     dokunulan = [doc.getObject(a) for a in adlar]
+    dokunulan = [_kesif.govdesi(o) or o for o in dokunulan if o is not None]
+    dokunulan = list({o.Name: o for o in dokunulan}.values())
     dokunulan = [o for o in dokunulan if o is not None
                  and not _kesif._atlanir_mi(o)
                  and olcum._sekil_al(o) is not None
@@ -485,7 +488,7 @@ def _cakisma_taramasi(doc, adlar, rapor: "Rapor",
         s = olcum._sekil_al(o)
         if s is None or not s.Faces:
             continue
-        if _kesif.tuketilmis_mi(o):
+        if _kesif.tuketilmis_mi(o) or _kesif.govdesi(o) is not None:
             continue
         adaylar.append(o)
 

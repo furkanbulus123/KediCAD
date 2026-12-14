@@ -588,6 +588,10 @@ SISTEM_SOZLESMESI = (
     "the shade is a solid cone, not a hollow one. If the user asked for "
     "parts not to interpenetrate, a deliberate joint is still a violation — "
     "rebuild it as a tangent contact instead of explaining it away. "
+    # The user's decision (2026-12-14): measure and tell, do not move.
+    "Parts that were there BEFORE this request stay where they are: if one "
+    "of them overlaps, tell the user which pair and by how much, and move it "
+    "only when they say so. "
     # --- HEALTH and SYMMETRY -----------------------------------------------
     # Both were chosen by COUNTING in the logs (PLAN S8 acceptance
     # criterion): isValid 156 times / 9 files, isSolid 125 / 4,

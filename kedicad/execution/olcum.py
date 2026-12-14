@@ -96,6 +96,43 @@ def _sekil_al(nesne):
         return None
 
 
+def _ust_konum(nesne):
+    """Placement of the containers (Body, App::Part) around the object, or None.
+
+    WHY. `o.Shape` carries only the object's OWN placement. Measured
+    (2026-12-14): the tips of two bodies standing 20 mm apart were reported
+    as "FULLY BURIED" five times in one session, and two boxes in moved
+    App::Parts that really overlap by 5 mm came out as "85 mm apart". Two
+    objects may only be compared in the document's coordinates.
+    """
+    try:
+        ust = nesne.getGlobalPlacement().multiply(nesne.Placement.inverse())
+        return None if ust.isIdentity(1e-9) else ust
+    except Exception:                                            # noqa: BLE001
+        return None
+
+
+def _dunya_sekli(nesne):
+    """The object's shape in DOCUMENT coordinates (see _ust_konum)."""
+    s = _sekil_al(nesne)
+    ust = _ust_konum(nesne) if s is not None else None
+    if ust is not None:
+        # A temporary shape in memory; the object in the document is never
+        # moved. `transformed` shares the geometry, so it is cheap.
+        s = s.transformed(ust.toMatrix())
+    return s
+
+
+def _dunya_meshi(nesne):
+    """The object's mesh in DOCUMENT coordinates (see _ust_konum)."""
+    m = _mesh_al(nesne)
+    ust = _ust_konum(nesne) if m is not None else None
+    if ust is not None:
+        m = m.copy()
+        m.transform(ust.toMatrix())
+    return m
+
+
 def _hedef(nesne):
     """The given object; otherwise the selection; otherwise the only object in the document."""
     if nesne is not None:
@@ -644,7 +681,7 @@ def mesafe(a=None, b=None, yaz: bool = True) -> dict:
                   "doc.getObject('b'))")
         return {}
 
-    sa, sb = _sekil_al(a), _sekil_al(b)
+    sa, sb = _dunya_sekli(a), _dunya_sekli(b)
     if sa is not None and sb is not None:
         try:
             uzunluk, noktalar, _ = sa.distToShape(sb)
@@ -669,10 +706,10 @@ def mesafe(a=None, b=None, yaz: bool = True) -> dict:
         cKDTree = None
 
     def noktalari(o):
-        m = _mesh_al(o)
+        m = _dunya_meshi(o)
         if m is not None:
             return [(p.x, p.y, p.z) for p in m.Points]
-        s = _sekil_al(o)
+        s = _dunya_sekli(o)
         if s is None:
             return []
         try:
@@ -791,7 +828,14 @@ def _bbox_kesisiyor_mu(a, b, pay: float = 0.0) -> bool:
     is expensive in OCC. A 52-object document means 1326 pairs; the bbox
     test drops the vast majority in microseconds.
     """
-    ka, kb = _kutu(a), _kutu(b)
+    def kutu(o):
+        # The BOX is carried, not the shape: the local box is remembered
+        # (kutu.py), a carried shape would be boxed again for every pair.
+        # Under a rotation the box only grows, which a pre-filter may do.
+        k, ust = _kutu(o), _ust_konum(o)
+        return k if k is None or ust is None else k.transformed(ust.toMatrix())
+
+    ka, kb = kutu(a), kutu(b)
     if ka is None or kb is None:
         return True              # if we don't know we don't drop, let measuring decide
     return not (ka.XMax + pay < kb.XMin or kb.XMax + pay < ka.XMin
@@ -868,7 +912,7 @@ def _cift_olc(a, b) -> dict:
 
     Returns: {"hukum", "mesafe", "hacim", "kesit_uzunluk", "satir", "gecis"}
     """
-    sa, sb = _sekil_al(a), _sekil_al(b)
+    sa, sb = _dunya_sekli(a), _dunya_sekli(b)
     ad_a = getattr(a, "Name", "a")
     ad_b = getattr(b, "Name", "b")
     d: dict = {"a": ad_a, "b": ad_b, "hacim": 0.0, "kesit_uzunluk": 0.0,
@@ -1091,7 +1135,12 @@ def cakisma_kontrol(*nesneler, odak=None, sure_butcesi: float = 2.0,
         # an answer.
         adaylar = [o for o in bulunan
                    if (odak is not None and o is odak)
-                   or not _kesif.tuketilmis_mi(o)]
+                   or not (_kesif.tuketilmis_mi(o)
+                           or _kesif.govdesi(o) is not None)]
+        # A focus INSIDE a body is not compared with that same body.
+        kendi = _kesif.govdesi(odak) if odak is not None else None
+        if kendi is not None:
+            adaylar = [o for o in adaylar if o is not kendi]
         elenen_tuketilmis = len(bulunan) - len(adaylar)
     if odak is not None and not any(o is odak for o in adaylar):
         adaylar = [odak] + adaylar
@@ -1150,7 +1199,8 @@ def cakisma_kontrol(*nesneler, odak=None, sure_butcesi: float = 2.0,
         # HONESTY: we have to say what we did not measure, otherwise a
         # "clean" report gives false confidence.
         bas += (f"; {elenen_tuketilmis} objects left out "
-                f"(someone else's cut base/mirror source)")
+                f"(someone else's cut base/mirror source, or a "
+                f"feature measured as its body)")
     satirlar = [bas + f", {sonuc['sure_sn']:.2f} s"]
     for d in gecisler:
         satirlar.append("  " + d["satir"])

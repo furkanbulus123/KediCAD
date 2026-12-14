@@ -158,6 +158,21 @@ def tuketilmis_mi(o) -> bool:
     return False
 
 
+def govdesi(o):
+    """The PartDesign::Body this object is a feature of, or None.
+
+    A body's shape IS its tip feature's shape, and FreeCAD keeps the tip
+    visible, so `tuketilmis_mi` does not catch it: the same part would be
+    compared twice, and even with itself. The body stands for its features.
+    """
+    try:
+        ust = o.getParentGeoFeatureGroup()
+        return ust if ust is not None and ust.TypeId == "PartDesign::Body" \
+            else None
+    except Exception:                                            # noqa: BLE001
+        return None
+
+
 def ilgili_nesneler(doc) -> list:
     """Objects worth surveying — the bodies, without scaffolding.
 
