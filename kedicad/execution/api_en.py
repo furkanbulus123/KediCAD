@@ -22,7 +22,7 @@ _KW = {
     "direction": "yon", "spacing": "aralik", "step": "sik",
     "process": "surec", "minimize_support": "en_az_destek",
     "start": "bas", "end": "son", "steps": "adim",
-    "path": "yol", "sheet": "sayfa", "title": "baslik",
+    "path": "yol", "clearance": "bosluk", "sheet": "sayfa", "title": "baslik",
 }
 
 

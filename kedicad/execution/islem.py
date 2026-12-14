@@ -779,19 +779,110 @@ def yazi(metin: str, boyut: float = 10.0, kalinlik: float = 1.0,
     return sonuc
 
 
-def vida_disi(yaricap: float, hatve: float, boy: float,
-              ic_mi: bool = False, yaz: bool = True):
-    """Produces a SCREW THREAD (helix + triangular profile).
+# Thread depth as a fraction of the pitch (ISO 68-1 profile, 60 degrees).
+_DIS_DERINLIK = {"external": 0.6134, "internal": 0.5413}
 
-    LOG: b2938bd0 was a BANJO BOLT session from start to finish and the
-    thread could never be made.
 
-    `yaricap` is HALF the outer diameter (4 for M8). `hatve` is the advance
-    per turn (1.25 for M8 coarse). With `ic_mi=True` (nut/hole thread) the
-    profile points inward.
+def _dis_kesiti(yaricap: float, hatve: float, derinlik: float):
+    """Cross-section of a threaded rod, perpendicular to its axis.
+
+    A thread is one flat outline TWISTED along the axis: going once around
+    the outline is the same as moving one pitch along the rod. So the axial
+    profile (crest P/8, 30 degree flank, root, flank) is wrapped around the
+    circle: two arcs joined by two spirals.
     """
     import Part
 
+    dip_r = yaricap - derinlik
+    tepe = 0.125
+    yan = derinlik / hatve * math.tan(math.radians(30.0))
+
+    def nokta(r, tur):
+        a = 2.0 * math.pi * tur
+        return App.Vector(r * math.cos(a), r * math.sin(a), 0)
+
+    def yay(r, a, b):
+        return Part.Arc(nokta(r, a), nokta(r, (a + b) / 2.0),
+                        nokta(r, b)).toShape()
+
+    def spiral(r1, r2, a, b, n=12):
+        c = Part.BSplineCurve()
+        c.interpolate([nokta(r1 + (r2 - r1) * i / n, a + (b - a) * i / n)
+                       for i in range(n + 1)])
+        return c.toShape()
+
+    a1, a3 = tepe, 1.0 - yan
+    a2 = a1 + yan
+    return Part.Wire([yay(yaricap, 0.0, a1), spiral(yaricap, dip_r, a1, a2),
+                      yay(dip_r, a2, a3), spiral(dip_r, yaricap, a3, 1.0)])
+
+
+def _dis_katisi(yaricap: float, hatve: float, boy: float, derinlik: float):
+    """The threaded solid, built WITHOUT a single boolean.
+
+    Cutting a swept V-groove was tried first: only 1 of 12 common
+    sizes came out right. Twisting the section always closes. One turn
+    is built and stacked, because a single face running over 48 turns took
+    40 s to display; per turn it is 1.6 s.
+    """
+    import Part
+
+    def tur(h):
+        eksen = Part.Wire(Part.makeLine(App.Vector(0, 0, 0),
+                                        App.Vector(0, 0, h)))
+        m = Part.BRepOffsetAPI.MakePipeShell(eksen)
+        m.setAuxiliarySpine(Part.Wire(Part.makeHelix(hatve, h, yaricap)),
+                            True, 0)
+        m.add(_dis_kesiti(yaricap, hatve, derinlik))
+        m.build()
+        return m.shape(), m.lastShape()
+
+    tam = int(boy / hatve + 1e-6)
+    kalan = boy - tam * hatve
+    yuzler = [Part.Face(_dis_kesiti(yaricap, hatve, derinlik))]
+    son = None
+    if tam:
+        govde, ust = tur(hatve)
+        for k in range(tam):
+            kopya = govde.copy()
+            kopya.translate(App.Vector(0, 0, k * hatve))
+            yuzler += kopya.Faces
+        son = ust.copy()
+        son.translate(App.Vector(0, 0, (tam - 1) * hatve))
+    if kalan > 1e-3:
+        govde, ust = tur(kalan)
+        govde.translate(App.Vector(0, 0, tam * hatve))
+        yuzler += govde.Faces
+        son = ust.copy()
+        son.translate(App.Vector(0, 0, tam * hatve))
+    yuzler.append(Part.Face(Part.Wire(son.Edges)))
+
+    kabuk = Part.makeShell(yuzler)
+    kabuk.sewShape()
+    kati = Part.Solid(kabuk if kabuk.ShapeType == "Shell" else kabuk.Shells[0])
+    if kati.Volume < 0:
+        kati.reverse()
+    return kati
+
+
+def vida_disi(yaricap: float, hatve: float, boy: float,
+              ic_mi: bool = False, yaz: bool = True, bosluk: float = 0.2):
+    """Produces a threaded rod (ISO metric profile), z = 0 .. `boy`.
+
+    `yaricap` is HALF the nominal diameter (4 for M8): the crests are exactly
+    there. `hatve` is the advance per turn (1.25 for M8 coarse).
+    `ic_mi=True` gives the CUTTER for a threaded hole: subtract it. It is
+    made `bosluk` mm larger in radius. Without it screw and hole share the
+    very same surfaces: a printed pair jams, and OCC takes 10 s for two
+    turns (minutes for a real one) to intersect them, so putting the screw
+    in its nut would have frozen our own overlap check. With 0.2 the common
+    volume is 0 and it takes 2-3 s. Pass 0 for a hole that will be tapped.
+
+    WAS WRONG until v0.4.1: the ridge was ADDED ON TOP of the radius, so an
+    "M8" measured 9.53 mm and stuck out 0.6 mm past both ends; no nut would
+    have taken it. The old test checked "volume larger than the cylinder",
+    i.e. it confirmed the mistake.
+    """
     try:
         yaricap = float(yaricap)
         hatve = float(hatve)
@@ -805,27 +896,18 @@ def vida_disi(yaricap: float, hatve: float, boy: float,
             print("screw_thread: radius, pitch and length must be positive")
         return None
 
-    # The theoretical depth of an ISO metric thread is 0.6134 * pitch.
-    derinlik = 0.6134 * hatve
-    yon = -1.0 if ic_mi else 1.0
+    tur_adi = "internal" if ic_mi else "external"
+    derinlik = _DIS_DERINLIK[tur_adi] * hatve
+    if derinlik >= yaricap * 0.8:
+        if yaz:
+            print(f"screw_thread: pitch {_sayi(hatve)} is too coarse for "
+                  f"diameter {_sayi(2 * yaricap)}; radius is HALF the "
+                  "nominal diameter (4 for M8)")
+        return None
 
     try:
-        helis = Part.makeHelix(hatve, boy, yaricap)
-        # THE PROFILE BASE MUST BE INSIDE THE CYLINDER. Measured: with the
-        # base exactly at the radius (TANGENT to the cylinder surface) fuse
-        # produces an invalid solid — isValid() False and the volume comes
-        # out SMALLER than the cylinder's. Moved in by depth/3, isValid() is
-        # True and the volume is 1155 (cylinder 1005), i.e. the thread
-        # really sticks out.
-        taban = App.Vector(yaricap - derinlik / 3.0, 0, 0)
-        p1 = taban + App.Vector(0, 0, -hatve / 2.0)
-        p2 = taban + App.Vector(0, 0, hatve / 2.0)
-        p3 = App.Vector(yaricap + yon * derinlik, 0, 0)
-        profil = Part.Wire(Part.makePolygon([p1, p2, p3, p1]))
-        boru = Part.Wire(helis).makePipeShell([profil], True, True)
-        govde = Part.makeCylinder(yaricap, boy)
-        kati = govde.fuse(boru) if not ic_mi else govde.cut(boru)
-        kati = kati.removeSplitter()
+        pay = max(0.0, float(bosluk or 0.0)) if ic_mi else 0.0
+        kati = _dis_katisi(yaricap + pay, hatve, boy, derinlik)
     except Exception as e:                                       # noqa: BLE001
         if yaz:
             print(f"screw_thread: could not be produced ({e})")
@@ -838,10 +920,14 @@ def vida_disi(yaricap: float, hatve: float, boy: float,
     doc.recompute()
 
     if yaz:
-        print(f"{nesne.Name}: {'internal' if ic_mi else 'external'} thread, "
-              f"diameter={_sayi(2 * yaricap)} pitch={_sayi(hatve)} "
-              f"length={_sayi(boy)} mm, {int(boy / hatve)} turns, "
-              f"volume={_sayi(kati.Volume)} mm3")
+        print(f"{nesne.Name}: {tur_adi} thread, "
+              f"outer diameter={_sayi(2 * (yaricap + pay))} "
+              f"root diameter={_sayi(2 * (yaricap + pay - derinlik))} "
+              f"pitch={_sayi(hatve)} length={_sayi(boy)} mm, "
+              f"{_sayi(boy / hatve)} turns, volume={_sayi(kati.Volume)} mm3")
+        if ic_mi:
+            print(f"    this is the CUTTER, already {_sayi(pay)} mm larger in "
+                  "radius so the screw turns freely: subtract it from the part")
         if not kati.isValid():
             print("    WARNING: result isValid() is False — review the "
                   "pitch/depth ratio")

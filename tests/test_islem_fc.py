@@ -21,6 +21,7 @@ Rapor dosyaya SATIR SATIR yaziliyor (MANTIK 14.5).
 import os
 import re
 import sys
+import time
 
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, KOK)
@@ -268,8 +269,49 @@ vd = doc.getObject("VidaDisi")
 if vd is not None:
     kontrol("tek kati", len(vd.Shape.Solids) == 1, len(vd.Shape.Solids))
     kontrol("gecerli", vd.Shape.isValid())
-    kontrol("hacim silindirden BUYUK (dis disari cikiyor)",
-            vd.Shape.Volume > 3.14159 * 16 * 20, vd.Shape.Volume)
+    # Eski kontrol "hacim silindirden BUYUK" diyordu, yani hatayi onayliyordu:
+    # M8'in dis capi 9.53 mm cikiyordu.
+    import math as _m
+    def _caplar(sekil):
+        _p = sekil.tessellate(0.02)[0]
+        _u = max(q.z for q in _p)
+        _r = [_m.hypot(q.x, q.y) for q in _p if 0.05 < q.z < _u - 0.05]
+        return 2 * max(_r), 2 * min(_r), min(q.z for q in _p), _u
+    for _ad, _yc, _ht, _by in (("M3", 1.5, 0.5, 8), ("M8", 4, 1.25, 20),
+                               ("M8 kesirli boy", 4, 1.25, 12),
+                               ("M20", 10, 2.5, 25)):
+        _n = kos("vida_disi(%s, %s, %s)" % (_yc, _ht, _by), _ad)
+        _o = doc.Objects[-1]
+        _d, _i, _z0, _z1 = _caplar(_o.Shape)
+        kontrol("%s: dis cap ve dis dibi OLCULDU" % _ad,
+                abs(_d - 2 * _yc) < 0.01
+                and abs(_i - (2 * _yc - 1.2268 * _ht)) < 0.01, (_d, _i))
+        kontrol("%s: boyu tam, uclardan tasmiyor" % _ad,
+                abs(_z0) < 0.01 and abs(_z1 - _by) < 0.01, (_z0, _z1))
+        kontrol("%s: tek, gecerli kati" % _ad,
+                len(_o.Shape.Solids) == 1 and _o.Shape.isValid())
+    kos("vida_disi(4, 1.25, 12, True)", "M8 ic")
+    _kesici = doc.Objects[-1].Shape
+    import Part as _Part
+    _plaka = _Part.makeBox(16, 16, 10, App.Vector(-8, -8, 1))
+    _somun = _plaka.cut(_kesici)
+    kontrol("ic dis plakadan temiz kesiliyor",
+            len(_somun.Solids) == 1 and _somun.isValid()
+            and abs((_plaka.Volume - _somun.Volume)
+                    / (_kesici.Volume * 10 / 12) - 1) < 0.01)
+    _d, _i, _z0, _z1 = _caplar(_kesici)
+    kontrol("ic dis 0.2 mm payli (M8 -> 8.4)", abs(_d - 8.4) < 0.01, _d)
+    _t = time.time()
+    _vida = [o for o in doc.Objects if o.Label == "Thread M8x1.25"][0].Shape
+    _ortak = _somun.common(_vida).Volume
+    kontrol("M8 vida M8 yuvaya GIRIYOR (malzeme ic ice gecmiyor)",
+            _ortak < 0.01, _ortak)
+    kontrol("vida-somun kesisimi FreeCAD'i KILITLEMIYOR (< 20 sn)",
+            time.time() - _t < 20, time.time() - _t)
+    s = kos("vida_disi(1, 5, 10)", "asiri hatve")
+    kontrol("cap icin asiri kaba hatveyi soyluyor", "too coarse" in s.cikti,
+            s.cikti)
+    s = kos("vida_disi(4, 1.25, 15)", "tur sayisi")
     kontrol("tur sayisi yazildi", "turns" in s.cikti, s.cikti)
 
 s = kos("vida_disi(-1, 1, 10)", "gecersiz olcu")

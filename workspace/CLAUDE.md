@@ -87,7 +87,7 @@ And these **do the work** — reach for them before writing geometry by hand:
 | `section_contour(obj, z)` | outline points at a height — silhouettes, waists, pockets | mesh *or* solid → list of contours, longest first, each `[(x, y), …]`; pass a **list** of z and get `{z: contours}` for the price of one |
 | `dimension_table(dia=55, wall=2)` + `bind(o, "Radius", "Olculer.dia/2")` | dimensions in a **table** the user can edit without you | — → sheet / bool |
 | `text3d("text", size, thickness)` | text as real geometry, to emboss or cut | — → new object |
-| `screw_thread(radius, pitch, length, internal=False)` | a real screw thread | — → new object |
+| `screw_thread(radius, pitch, length, internal=False)` | a real ISO thread at z=0..length; radius = half the nominal size (M8 → 4, 1.25). `internal=True` = the cutter for a threaded hole, subtract it; 0.2 mm `clearance` is already in it | — → new object |
 | `weight(obj, "PLA", infill=0.2)` | grams + filament metres | any → grams |
 | `split_for_print(obj, z=...)` | split into printable parts | solid → list |
 | `polar_array(obj, 6)` / `linear_array(obj, 3, direction, spacing)` | arrays | any → array object |
