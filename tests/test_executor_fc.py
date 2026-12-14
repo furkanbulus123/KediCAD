@@ -107,6 +107,26 @@ kontrol("calisti (hata degil)", s4.basarili, s4.hata_izi)
 kontrol("politika ihlali uyarisi var",
         any("dead shape" in u for u in s4.uyarilar), s4.uyarilar)
 
+s4b = ex.calistir(
+    'print([o.Name for o in doc.Objects if o.TypeId == "Part::Feature"])\n',
+    "yalniz okuyan kod")
+kontrol("turu yalniz OKUYAN kod uyari almiyor",
+        s4b.basarili and not any("dead shape" in u for u in s4b.uyarilar),
+        s4b.uyarilar)
+
+print("5b) uzun cikti kirpiliyor ama SOYLENIYOR")
+s4c = ex.calistir('for i in range(300): print("satir", i, "x" * 10)\n'
+                  'print("SON HUKUM")', "orta boy cikti")
+kontrol("7 bin karakter kirpilmadan gidiyor",
+        "satir 150 " in s4c.modele_metin()
+        and "LEFT OUT" not in s4c.modele_metin(), len(s4c.cikti))
+s4d = ex.calistir('for i in range(2000): print("satir", i, "x" * 10)\n'
+                  'print("SON HUKUM")', "cok uzun cikti")
+_m = s4d.modele_metin()
+kontrol("cok uzun cikti sinirda", len(_m) < 8600, len(_m))
+kontrol("kirpildigi yaziyor", "LEFT OUT" in _m, _m[-300:])
+kontrol("bas ve SON duruyor", "satir 0 " in _m and "SON HUKUM" in _m)
+
 print("6) acik belge yoksa duzgun mesaj")
 App.closeDocument(doc.Name)
 s5 = ex.calistir('doc.addObject("Part::Box", "X")', "belgesiz")

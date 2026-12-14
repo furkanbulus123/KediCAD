@@ -202,10 +202,30 @@ class CalismaSonucu:
             if d:
                 p.append(d)
         if self.cikti:
-            p.append("output:\n" + self.cikti[:2000])
+            p.append("output:\n" + kirp(self.cikti))
         if not self.basarili:
             p.append("traceback:\n" + self.hata_izi.strip()[-2000:])
         return "\n".join(p)
+
+
+AZAMI_CIKTI = 8000        # characters of print() output the model is sent
+
+
+def kirp(metin: str, azami: int = AZAMI_CIKTI) -> str:
+    """Cuts long output in the MIDDLE and SAYS so.
+
+    Measured (2026-12-14): a 7643 character measurement was cut at 2000
+    without a word; the model lost everything after `survey()` and measured
+    it again in the next step. The end is kept because that is where
+    verdicts (health, check_overlap) are printed.
+    """
+    if len(metin) <= azami:
+        return metin
+    bas, son = metin[:azami * 2 // 3], metin[-(azami // 3):]
+    bas = bas[:bas.rfind("\n") + 1] or bas          # whole lines if possible
+    son = son[son.find("\n") + 1:] or son
+    return (f"{bas}[... {len(metin) - len(bas) - len(son)} characters LEFT OUT "
+            f"here, the output was too long. Print less to see them ...]\n{son}")
 
 
 def _katinin_meshi(o):
@@ -965,7 +985,11 @@ class CodeExecutor:
 
         # Parametric policy violation: dead shape output. The whole point of
         # this addon is to leave geometry a human can edit later.
-        if "Part::Feature" in kod or "Part.show(" in kod:
+        # The object must really be there: code that only READS types
+        # (`o.TypeId == "Part::Feature"`) used to trigger this too.
+        if ("Part::Feature" in kod or "Part.show(" in kod) and any(
+                getattr(doc.getObject(ad), "TypeId", "") == "Part::Feature"
+                for ad in eklenen):
             u.append("dead shape (Part::Feature/Part.show) created — "
                      "a human cannot edit it parametrically")
 

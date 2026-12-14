@@ -14,7 +14,7 @@ from PySide import QtCore
 from . import config, gorunum, log
 from .context import serializer
 from .execution import blocks
-from .execution.executor import CodeExecutor
+from .execution.executor import CodeExecutor, kirp
 from .sohbet_log import SohbetGunlugu
 from .transport.transport import KaliciTransport, TurSonucu
 
@@ -319,7 +319,10 @@ class ConversationController(QtCore.QObject):
 
         if not result.basarili:
             self._auto_repair(result)
-        elif result.cikti:
+        elif result.cikti or getattr(result.dogrulama, "bulgular", None):
+            # A geometry finding goes back even if the code printed nothing:
+            # the panel showed it to the user but the model never heard of it
+            # and planned its next step on a broken part.
             self._send_output(result)
 
     def _send_output(self, result) -> None:
@@ -962,7 +965,7 @@ class ConversationController(QtCore.QObject):
                            "</execution_result>")
         if output:
             prompt += (f"\n\nprint() output of the same code:\n"
-                       f"<execution_result>\n{output[:2000]}\n"
+                       f"<execution_result>\n{kirp(output)}\n"
                        f"</execution_result>")
         self.gonder(prompt, gorsel=data, kullanici_mi=False)
 

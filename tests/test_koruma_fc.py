@@ -350,13 +350,27 @@ bolum("BASARILI kodda onarim tetiklenmiyor")
 
 class _Iyi:
     baslik = "iyi"
-    kod = 'doc.addObject("Part::Box", "IyiKutu")\n'
+    kod = ('k = doc.addObject("Part::Box", "IyiKutu")\n'
+           'k.Placement.Base = Vector(500, 0, 0)\n')
 
 
 ctl._repair_turns = 0
 gonderilen.clear()
 ctl.blogu_calistir(_Iyi())
 kontrol("basarili kodda hicbir sey gonderilmedi", gonderilen == [], gonderilen)
+
+
+class _Cakisan:
+    baslik = "cakisan"
+    kod = ('k = doc.addObject("Part::Box", "CakisanKutu")\n'
+           'k.Placement.Base = Vector(505, 0, 0)\n')
+
+
+gonderilen.clear()
+ctl.blogu_calistir(_Cakisan())
+kontrol("print yoksa bile geometri BULGUSU modele gidiyor",
+        len(gonderilen) == 1 and "FINDING" in str(gonderilen[0]), gonderilen)
+ctl.transport._mesgul = False
 
 # ============================================================ 4) OLU KOD
 bolum("olu kod silindi")
