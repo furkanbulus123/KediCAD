@@ -48,6 +48,8 @@ import math
 
 import FreeCAD as App
 
+from ..kutu import gercek_kutu
+
 
 def _np():
     """numpy — None if missing. Measuring as a whole must not depend on it."""
@@ -115,7 +117,7 @@ def _hedef(nesne):
 
 
 def _kutu(nesne):
-    for al in (lambda: nesne.Mesh.BoundBox, lambda: nesne.Shape.BoundBox):
+    for al in (lambda: nesne.Mesh.BoundBox, lambda: gercek_kutu(nesne.Shape)):
         try:
             return al()
         except Exception:

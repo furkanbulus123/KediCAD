@@ -35,6 +35,7 @@ import time
 
 import FreeCAD as App
 
+from ..kutu import gercek_kutu
 from . import olcum
 
 # Densities of 3D printing materials (g/cm3).
@@ -767,7 +768,7 @@ def yazi(metin: str, boyut: float = 10.0, kalinlik: float = 1.0,
 
     if yaz:
         try:
-            b = sonuc.Shape.BoundBox
+            b = gercek_kutu(sonuc.Shape)
             print(f"{sonuc.Name}: '{metin}' {_sayi(b.XLength)}x"
                   f"{_sayi(b.YLength)}x{_sayi(b.ZLength)} mm "
                   f"(font {os.path.basename(yol)})")
@@ -928,7 +929,7 @@ def baskiya_bol(nesne=None, z=None, yaz: bool = True) -> list:
                   "make_solid first)")
         return []
 
-    b = s.BoundBox
+    b = gercek_kutu(s)
     if z is None:
         z = b.ZMin + b.ZLength / 2.0
     if not (b.ZMin < z < b.ZMax):
@@ -972,7 +973,7 @@ def baskiya_bol(nesne=None, z=None, yaz: bool = True) -> list:
     if yaz:
         print(f"{ad}: split into {len(yeniler)} pieces at z={_sayi(z)}")
         for o in yeniler:
-            bb = o.Shape.BoundBox
+            bb = gercek_kutu(o.Shape)
             print(f"    {o.Name}: {_sayi(bb.XLength)}x{_sayi(bb.YLength)}"
                   f"x{_sayi(bb.ZLength)} mm  volume={_sayi(o.Shape.Volume)}")
         print("    NOTE: the pieces were cut flat; if a joint/pin is wanted "
@@ -1432,7 +1433,7 @@ def kesit_konturu(nesne=None, z=None, sik: float = 0.8, yaz: bool = True):
         sekil, duz_zler = _kabuk_ve_duzler(hedef, m)
 
     try:
-        bb = sekil.BoundBox
+        bb = gercek_kutu(sekil)
     except Exception:                                            # noqa: BLE001
         if yaz:
             print("section_contour: could not read the bounding box")

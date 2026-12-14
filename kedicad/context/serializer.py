@@ -25,6 +25,8 @@ import math
 
 import FreeCAD as App
 
+from ..kutu import gercek_kutu
+
 BUTCE = 12_000  # characters
 
 # Short type names used in sub-element summaries. Part's class names
@@ -63,7 +65,7 @@ def _vek(v) -> str:
 def _kutu(o) -> str:
     b = None
     try:
-        b = o.Shape.BoundBox
+        b = gercek_kutu(o.Shape)
     except Exception:
         # Mesh::Feature has NO Shape. In the old version this except quietly
         # returned empty, so the model NEVER saw a mesh's dimensions. The

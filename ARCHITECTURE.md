@@ -24,6 +24,9 @@ InitGui.py  ->  kedicad/ui/dock.py  ->  kedicad/conversation.py
   inside-out solids that `isValid()` accepts), closed shells, mesh
   printability, and overlaps between parts. Screenshots are only used where
   measurement cannot answer.
+- **Bounding boxes come from `kutu.py`.** `Shape.BoundBox` is wrong on curved
+  faces (a 5.0 mm part read 6.8), so every size given to the model goes
+  through `gercek_kutu()`.
 - **Measurement helpers in the model's namespace** (`olcum.py`, `islem.py`,
   `kesif.py`): `cakisma_kontrol`, `olc`, `mesafe`, `saglik`, `simetri`,
   `kesif`, `mesh_onar`, `birlestir`... They wrap FreeCAD/OCC calls the model

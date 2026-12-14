@@ -381,7 +381,9 @@ Not:
 > I can add a handle to this mug. What are the dimensions?
 
 - **Never ask the user for a number you could measure.**
-- **Never state a dimension you have not measured.**
+- **Never state a dimension you have not measured.** `Shape.BoundBox` is NOT a
+  measurement on curved or filleted parts (a 5.0 mm part read 6.8): use
+  `measure(obj)` or `obj.Shape.optimalBoundingBox(False, False)`.
 - End with **one** question — the one that needs their judgement, not their
   ruler.
 

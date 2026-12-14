@@ -59,6 +59,7 @@ from dataclasses import dataclass, field
 import FreeCAD as App
 
 from .. import log
+from ..kutu import gercek_kutu
 
 # Maximum objects checked in one run, and total time. Both are upper
 # bounds; when exceeded the check STOPS and says so in the report.
@@ -351,7 +352,7 @@ def _bir_nesne(o, rapor: Rapor) -> None:
                 rapor.bulgular.append(
                     Bulgu(ad, "zero volume", f"solid {i} is empty"))
         try:
-            b = sekil.BoundBox
+            b = gercek_kutu(sekil)
             rapor.olcumler.append(
                 f"{ad}: solids={len(katilar)} volume={_sayi(toplam)} mm3 "
                 f"bbox={_sayi(b.XLength)}x{_sayi(b.YLength)}x"

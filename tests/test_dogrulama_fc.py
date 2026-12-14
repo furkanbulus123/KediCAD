@@ -93,6 +93,25 @@ kontrol("kosan kontroller listelendi", len(r.kosan) >= 4, r.kosan)
 kontrol("kosMAYAN kontrol de yazildi (sessizce temiz sayilmiyor)",
         any("self-intersection" in a for a in r.atlanan), r.atlanan)
 
+# ------------------------------------------------------------- gercek dis olcu
+bolum("DIS OLCU — egri yuzeyde Shape.BoundBox yaniliyor")
+from kedicad.context import serializer as _sr
+_hs = Part.makeTorus(20, 5)
+kontrol("On kabul: BoundBox simidi 50'den buyuk okuyor",
+        _hs.BoundBox.XLength > 51, _hs.BoundBox.XLength)
+_ho = _koy("Simit", _hs)
+_hr = dg.dogrula(doc, ["Simit"])
+kontrol("dogrulama gercek olcuyu yaziyor: 50x50x10",
+        any("bbox=50x50x10" in o for o in _hr.olcumler), _hr.olcumler)
+kontrol("yapay zekaya giden baglam da", _sr._kutu(_ho).startswith("50x50x10"),
+        _sr._kutu(_ho))
+_ho.Shape.tessellate(0.5)
+kontrol("ekrana cizildikten sonra da ayni",
+        _sr._kutu(_ho).startswith("50x50x10"), _sr._kutu(_ho))
+_ho.Placement.Base = App.Vector(100, 0, 0)
+kontrol("tasininca yeni yeri veriyor", "@(75," in _sr._kutu(_ho),
+        _sr._kutu(_ho))
+
 # ------------------------------------------------------------------ ters kati
 bolum("TERS KATI — isValid() bunu yakalamiyor")
 ters_sekil = Part.makeBox(10, 10, 10).reversed()
