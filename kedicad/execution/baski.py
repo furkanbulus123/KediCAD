@@ -213,6 +213,43 @@ def orientations(m, angle: float = 45.0) -> list:
 # WALL THICKNESS OVER THE WHOLE BODY
 # --------------------------------------------------------------------------
 
+def _ince_ara(g, d, eps: float, rnd, bitis: float):
+    """The thinnest opposed wall found by looking at EVERY facet size alike.
+
+    Facets are drawn without area weighting and probed near their corners,
+    where a tapering wall is thinnest. Only counts when the far side faces
+    back (within ~37 deg): the sharp edge of a wedge or a thread crest
+    always goes to zero and is not a wall. Returns (mm, point) or None.
+    """
+    np = d["np"]
+    sira = list(range(len(d["A"])))
+    rnd.shuffle(sira)
+    en = None
+    for f in sira:
+        if time.perf_counter() > bitis:
+            break
+        yon = -d["N"][f]
+        if not yon.any():
+            continue
+        kose = d["P"][d["F"][f]]
+        for k in kose:
+            c = 0.94 * k + 0.02 * kose.sum(axis=0)
+            bas = c + yon * eps
+            try:
+                vur = g.foraminate(tuple(bas), tuple(yon))
+            except Exception:
+                continue
+            yakin = min(((float((np.array(p) - bas) @ yon), i)
+                         for i, p in vur.items()
+                         if float((np.array(p) - bas) @ yon) > 1e-6),
+                        default=None)
+            if yakin is None or float(d["N"][yakin[1]] @ yon) < 0.8:
+                continue
+            if en is None or yakin[0] + eps < en[0]:
+                en = (yakin[0] + eps, tuple(float(x) for x in c))
+    return en
+
+
 def walls(m, rays: int = WALL_RAYS, butce: float = WALL_BUDGET_S) -> dict:
     """Wall thickness sampled over every body of the mesh.
 
@@ -279,6 +316,12 @@ def walls(m, rays: int = WALL_RAYS, butce: float = WALL_BUDGET_S) -> dict:
         if not olcum:
             continue
         olcum.sort()
+        # A small thin detail on a big body is hardly ever hit by the
+        # area-weighted rays above (measured: a 1 mm screwdriver tip on a
+        # 200 mm tool was reported as 2 mm). A second pass looks for it.
+        ince = _ince_ara(g, d, eps, rnd, t0 + butce)
+        if ince is not None and ince[0] < olcum[0][0]:
+            olcum.insert(0, ince)
         deger = [x for x, _ in olcum]
         sonuc["bodies"].append({
             "index": gi, "samples": len(deger), "min": deger[0],
@@ -340,7 +383,7 @@ def analyse_and_print(m, ad: str, surec="FDM") -> bool:
                   f"{lim['wall_u']} mm unsupported-wall limit")
         elif b["min"] < lim["wall_s"]:
             print(f"    REVIEW {satir} — one thin spot below "
-                  f"{lim['wall_s']} mm; may be a sampling outlier at an edge")
+                  f"{lim['wall_s']} mm; a small detail, check it there")
         else:
             print(f"    PASS   {satir}")
     if w["partial"]:

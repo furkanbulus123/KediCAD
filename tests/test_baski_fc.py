@@ -92,6 +92,16 @@ ekle("T", Part.makeBox(10, 10, 20, App.Vector(15, 15, 0)).fuse(
 ekle("Minik", Part.makeBox(0.2, 0.2, 0.2))
 
 
+# 200 mm'lik bir govdenin ucunda 1 mm'lik bicak (tornavida ucu gibi): alani
+# cok kucuk, alana gore orneklemede hic vurulmuyordu.
+ekle("Uclu", Part.makeCylinder(15, 190).fuse(
+    Part.makeBox(4, 1, 6, App.Vector(-2, -0.5, 190))).removeSplitter())
+# 45 derecelik keskin kama: kenari sifira iner ama DUVAR degildir.
+ekle("Kama", Part.Face(Part.makePolygon([
+    App.Vector(0, 0, 0), App.Vector(30, 0, 0), App.Vector(30, 0, 30),
+    App.Vector(0, 0, 0)])).extrude(App.Vector(0, 30, 0)))
+
+
 # ===================================================== 1. wall_thickness
 bolum("wall_thickness — z'siz: tum govde, katida da")
 
@@ -116,6 +126,16 @@ s = kos("wall_thickness(doc.getObject('Ince'))", "ince duvar")
 _m = re.search(r"p05 ([\d.]+) mm", s.cikti)
 kontrol("0.8 mm duvari buluyor (mesh payi icinde)", _m is not None
         and 0.72 <= float(_m.group(1)) <= 0.82, s.cikti)
+
+s = kos("print('min: %.2f' % wall_thickness(doc.getObject('Uclu'))['en_ince'])",
+        "kucuk ince uc")
+kontrol("buyuk govdedeki 1 mm'lik ucu buluyor", "min: 1.00" in s.cikti,
+        s.cikti)
+s = kos("print('min: %.2f' % wall_thickness(doc.getObject('Kama'))['en_ince'])",
+        "keskin kama")
+_m = re.search(r"min: ([\d.]+)", s.cikti)
+kontrol("keskin kenari ince duvar SANMIYOR", _m is not None
+        and float(_m.group(1)) > 0.5, s.cikti)
 
 s = kos("print(wall_thickness(doc.getObject('Bardak'), z=20))",
         "eski kip: z ile")
