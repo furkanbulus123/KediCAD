@@ -4,8 +4,8 @@
   <description>Windows only. AI assistant inside FreeCAD. You draw, the AI continues, you keep
   going - all on one live document. It measures its work (overlaps, open shells,
   inside-out solids, printability) instead of guessing.</description>
-  <version>0.4.1</version>
-  <date>2026-12-04</date>
+  <version>0.5.0</version>
+  <date>2026-12-14</date>
   <maintainer email="furkanbulus123@gmail.com">Furkan Bulus</maintainer>
   <license>MIT</license>
   <url type="repository" branch="master">https://github.com/furkanbulus123/KediCAD</url>
