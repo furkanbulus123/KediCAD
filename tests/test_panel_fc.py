@@ -325,6 +325,25 @@ else:
             [panel.model_secici.itemText(i) for i in range(2)]
             == ["Opus 5.5", "Sonnet 5.5"])
 
+    bolum("@ Selection dugmesi — secim mesaja yaziliyor")
+    from kedicad.context import serializer as _sz
+    _eski_isaret = _sz.secim_isaretleri
+    try:
+        panel.giris.setPlainText("su yuzey")
+        panel.giris.moveCursor(QtGui.QTextCursor.End)
+        _sz.secim_isaretleri = lambda: ["@Pad.Face3", "@Kutu"]
+        panel.btn_secim.click()
+        kontrol("isaretler imlece yazildi",
+                panel.giris.toPlainText() == "su yuzey @Pad.Face3 @Kutu ",
+                repr(panel.giris.toPlainText()))
+        _sz.secim_isaretleri = lambda: []
+        panel.btn_secim.click()
+        kontrol("secim yokken metin DEGISMIYOR",
+                panel.giris.toPlainText() == "su yuzey @Pad.Face3 @Kutu ")
+    finally:
+        _sz.secim_isaretleri = _eski_isaret
+        panel.giris.clear()
+
     bolum("yedek penceresi")
     from kedicad import yedekler as _yd
     from kedicad.ui.yedek_penceresi import YedekPenceresi

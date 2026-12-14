@@ -17,6 +17,7 @@ import time
 from PySide import QtCore, QtGui, QtWidgets
 
 from .. import config, izin, kayitlar, locate, log
+from ..context import serializer
 from ..conversation import ConversationController, _short_num
 from .code_card import CodeCard
 
@@ -595,9 +596,25 @@ class KediCADPanel(QtWidgets.QWidget):
             "What do you want to build?   (Ctrl+Enter to send)")
         self.giris.setFixedHeight(64)
         self.giris.installEventFilter(self)
-        c.addWidget(self.giris, 1)
+
+        self.btn_secim = QtWidgets.QPushButton("@ Selection")
+        self.btn_secim.setToolTip(
+            "Point at a part of the model\n"
+            "Select a face, edge or object, then press this: its name goes "
+            "into your message (@Pad.Face3). Do it again for another one, "
+            "e.g. “make @Pad.Face3 parallel to @Box.Face1”.")
+        self.btn_secim.clicked.connect(self._secimi_ekle)
+        ust = QtWidgets.QHBoxLayout()
+        ust.addWidget(self.btn_secim)
+        ust.addStretch(1)
+        sol = QtWidgets.QVBoxLayout()
+        sol.setSpacing(4)
+        sol.addLayout(ust)
+        sol.addWidget(self.giris)
+        c.addLayout(sol, 1)
 
         dikey = QtWidgets.QVBoxLayout()
+        dikey.addStretch(1)
         self.btn_gonder = QtWidgets.QPushButton("Send")
         self.btn_gonder.clicked.connect(self.gonder)
         dikey.addWidget(self.btn_gonder)
@@ -646,6 +663,20 @@ class KediCADPanel(QtWidgets.QWidget):
             return
         self.giris.clear()
         self.ctl.gonder(metin)
+
+    def _secimi_ekle(self) -> None:
+        """Writes the selection into the message as @tokens, at the cursor."""
+        isaret = serializer.secim_isaretleri()
+        if not isaret:
+            self.mesaj_ekle("sistem", "Nothing is selected. Click a face, an "
+                                      "edge or an object in the 3D view "
+                                      "first, then press @ Selection.")
+            return
+        imlec = self.giris.textCursor()
+        onceki = self.giris.toPlainText()[:imlec.selectionStart()]
+        bosluk = " " if onceki and not onceki[-1].isspace() else ""
+        imlec.insertText(bosluk + " ".join(isaret) + " ")
+        self.giris.setFocus()
 
     def _izin_al(self) -> bool:
         """Consent before the first request (Addon Index rule, see izin.py).

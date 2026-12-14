@@ -222,6 +222,23 @@ mb = sz.belge_metni(bos)
 kontrol("bos belgede secim yok yaziyor", "(nothing selected)" in mb, mb[:200])
 kontrol("bos belgede de etiket kapali", mb.rstrip().endswith("</document>"))
 
+bolum("@isaretler — kullanicinin gosterdigi yuzey/kenar")
+_rd = App.newDocument("IsaretTest")
+_rk = _rd.addObject("Part::Box", "Kutu")
+_rd.addObject("Part::Cylinder", "Silindir")
+_rd.recompute()
+_rm = sz.isaret_metni("@Kutu.Face1 ile @Silindir.Face1 ve @Kutu ayni olsun, "
+                      "@Kutu.Face1 tekrar; posta: a@Kutu.com, @yokboyle", _rd)
+_yaz(_rm)
+kontrol("yuzey geometriyle anlatildi", "@Kutu.Face1: plane" in _rm, _rm)
+kontrol("silindir yuzeyi yaricapla", "@Silindir.Face1: cylinder r=2" in _rm, _rm)
+kontrol("butun nesne olcusuyle", "@Kutu: Part::Box" in _rm and "bbox=" in _rm, _rm)
+kontrol("tekrar, e-posta ve olmayan ad satir ACMADI",
+        len(_rm.splitlines()) == 5, _rm)
+kontrol("olmayan yuzey sessiz gecilmiyor",
+        "NOT FOUND" in sz.isaret_metni("@Kutu.Face99", _rd))
+kontrol("isaret yoksa blok da yok", sz.isaret_metni("kutu yap", _rd) == "")
+
 _yaz("")
 _yaz("=" * 70)
 _yaz("GECTI %d   BASARISIZ %d" % (gecti, basarisiz))

@@ -22,6 +22,7 @@ graph distance.
 from __future__ import annotations
 
 import math
+import re
 
 import FreeCAD as App
 
@@ -273,6 +274,55 @@ def _secim() -> tuple[list[str], set[str]]:
                          + (f" {ozet}" if ozet else "")
                          + nokta + iz)
     return satir, adlar
+
+
+# "@Pad" or "@Pad.Face3" in the user's message (the panel's "@ Selection"
+# button writes them; typing one by hand works too).
+_ISARET = re.compile(r"(?<!\w)@(\w+)(?:\.((?:Face|Edge|Vertex)\d+))?")
+AZAMI_ISARET = 30
+
+
+def secim_isaretleri() -> list[str]:
+    """The current selection as tokens: ["@Pad.Face3", "@Box"]."""
+    try:
+        import FreeCADGui as Gui
+        secimler = Gui.Selection.getSelectionEx()
+    except Exception:
+        return []
+    isaret: list[str] = []
+    for s in secimler:
+        alt = [a.split(".")[-1] for a in (s.SubElementNames or ()) if a]
+        isaret += [f"@{s.Object.Name}.{a}" for a in alt] or [f"@{s.Object.Name}"]
+    return list(dict.fromkeys(isaret))
+
+
+def isaret_metni(metin: str, doc=None) -> str:
+    """Describes the @tokens in a message as a <references> block.
+
+    The selection is sent anyway, but it cannot say WHICH face is "this" and
+    which is "that" in "make this parallel to that". Read at SEND time, so
+    sizes are current. A word after @ that is not an object is left alone.
+    """
+    doc = doc or App.ActiveDocument
+    if doc is None:
+        return ""
+    satir: list[str] = []
+    for ad, alt in dict.fromkeys(_ISARET.findall(metin or "")):
+        o = doc.getObject(ad)
+        if o is None:
+            continue
+        if alt:
+            ozet = _alt_eleman_ozeti(o, alt) or "NOT FOUND, the model changed"
+            satir.append(f"  @{ad}.{alt}: {ozet}")
+        else:
+            k = _kutu(o)
+            satir.append(f"  @{ad}: {o.TypeId} label={o.Label!r}"
+                         + (f" bbox={k}" if k else ""))
+        if len(satir) >= AZAMI_ISARET:
+            break
+    if not satir:
+        return ""
+    return "\n".join(["<references>"] + satir + ["</references>"])
 
 
 def _komsular(doc, secili: set[str]) -> set[str]:

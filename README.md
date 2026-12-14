@@ -77,6 +77,7 @@ Then describe what you want:
 | **Undo / Redo** | Step through AI changes |
 | **Model** | Opus or Sonnet |
 | **History** | Resume a past chat |
+| **@ Selection** | Puts the selected face, edge or object into your message: *"make @Pad.Face3 parallel to @Box.Face1"* |
 | **Low / Medium / High** | Effort: how much the model thinks |
 
 ## Privacy

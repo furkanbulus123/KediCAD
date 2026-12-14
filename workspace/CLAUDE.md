@@ -395,6 +395,11 @@ downloaded model), or before building on a part you have not measured yet.
 Each message starts with a `<document>` block: object list with `Name (TypeId)`,
 bounding boxes, dependency arrows, and a `<selection>` section.
 
+A request may contain `@Pad` or `@Pad.Face3`: the user pointed at exactly that
+object, face or edge. A `<references>` block then gives its geometry. Trust it
+over the selection. Face numbers change when the model changes, so in code find
+the face by that geometry if an earlier step touched the object.
+
 `<selection>` is the most important part. When the user says *"make this hole
 bigger"*, they mean the selected sub-element. It looks like:
 

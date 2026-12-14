@@ -217,6 +217,14 @@ class ConversationController(QtCore.QObject):
         except Exception as e:
             log.uyari(f"could not read the document context: {e}")
             context = "<document>unreadable</document>"
+        if kullanici_mi:
+            try:
+                refs = serializer.isaret_metni(metin)
+            except Exception as e:                           # noqa: BLE001
+                log.uyari(f"could not read the @references: {e}")
+                refs = ""
+            if refs:
+                context += "\n\n" + refs
 
         self.transport.tur_gonder(f"{context}\n\n<request>\n{metin}\n</request>",
                                   gorsel=gorsel)
