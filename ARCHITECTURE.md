@@ -37,6 +37,8 @@ InitGui.py  ->  kedicad/ui/dock.py  ->  kedicad/conversation.py
   is not the AI's.
 - **Backups.** Before the first AI change in a document a copy is saved to
   FreeCAD's user data folder, `KediCAD/backups/<document>/` (`yedekler.py`).
+- **Time limit.** Code that runs longer than 5 minutes is stopped and rolled
+  back (`execution/sure.py`), so an endless loop cannot freeze FreeCAD.
 
 ## Tests
 

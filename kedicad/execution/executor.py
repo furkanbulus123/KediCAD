@@ -35,6 +35,7 @@ import FreeCAD as App
 
 from .. import config, log, yedekler
 from . import baski, dogrulama, islem, kesif, olcum
+from . import sure as sure_siniri
 
 # Window (seconds) in which running the same code a second time gets
 # QUESTIONED. The measured accidents were 2 seconds apart; a deliberate
@@ -780,10 +781,12 @@ class CodeExecutor:
                 # inside `exec`.
                 ns = self._hazirla(doc)
                 _asama("prepare")
-                exec(kod_nesnesi, ns)
-                _asama("exec")
-                doc.recompute()
-                _asama("recompute")
+                # An endless loop used to freeze FreeCAD for good (sure.py).
+                with sure_siniri.Sinir(config.calisma_siniri()):
+                    exec(kod_nesnesi, ns)
+                    _asama("exec")
+                    doc.recompute()
+                    _asama("recompute")
             App.closeActiveTransaction(False)          # commit
             basarili, iz = True, ""
         except BaseException:

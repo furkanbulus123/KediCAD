@@ -208,6 +208,45 @@ kontrol("en yeni yedek basta",
         yedekler.listele("Unnamed", kok=_kok)[0].zaman
         > yedekler.listele("Unnamed", kok=_kok)[1].zaman)
 
+bolum("sure siniri — sonsuz dongu FreeCAD'i dondurmasin")
+import time as _time
+
+_gercek_sinir = config.calisma_siniri
+kontrol("varsayilan sinir 5 dakika", config.VARSAYILAN["RunLimit"] == 300)
+config.calisma_siniri = lambda: 1
+try:
+    doc6 = App.newDocument("SureTest")
+    doc6.UndoMode = 1
+    App.setActiveDocument(doc6.Name)
+    ex6 = CodeExecutor()
+    _t = _time.time()
+    s6 = ex6.calistir('doc.addObject("Part::Box", "Yarim")\n'
+                      'while True:\n    pass\n', "dongu")
+    _g = _time.time() - _t
+    _yaz("       %.1f sn sonra: %s" % (_g, s6.hata_izi.strip()[-200:]))
+    kontrol("sonsuz dongu DURDURULDU", not s6.basarili and _g < 6, _g)
+    kontrol("yarim is geri sarildi", doc6.getObject("Yarim") is None)
+    kontrol("sebep acikca yaziyor",
+            "ran longer than 1 seconds" in s6.hata_izi, s6.hata_izi[-200:])
+
+    s7 = ex6.calistir('while True:\n    try:\n        x = 1\n'
+                      '    except BaseException:\n        pass\n', "yutan")
+    kontrol("hatayi YUTAN dongu de durduruldu", not s7.basarili)
+
+    s8 = ex6.calistir('doc.addObject("Part::Box", "Saglam")\n', "hizli")
+    _t = _time.time()
+    while _time.time() - _t < 1.6:      # sinir gecsin: gec kalan hata gelmemeli
+        pass
+    kontrol("hizli kod etkilenmiyor, sonradan hata GELMIYOR",
+            s8.basarili and doc6.getObject("Saglam") is not None)
+    import threading as _th
+    kontrol("bekci is parcasi kalmadi",
+            not [t for t in _th.enumerate() if t.name == "kedicad-limit"])
+    App.closeDocument(doc6.Name)
+finally:
+    config.calisma_siniri = _gercek_sinir
+App.setActiveDocument(doc2.Name)
+
 bolum("yedek alinamasa bile IS DEVAM EDER")
 ex3 = CodeExecutor()
 

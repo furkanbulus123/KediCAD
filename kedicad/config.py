@@ -6,6 +6,7 @@ user.cfg; we do not invent a separate settings file. Keys:
     Model            "opus" | "sonnet"              chosen in the panel, see MODELLER
     Efor             "low" | "medium" | "high"      amount of thinking, see EFORLAR
     Timeout          seconds — NOT total time, SILENCE time (see below)
+    RunLimit         seconds the AI's code may run before it is stopped (0 = off)
     Debug            verbose logging
     ClaudeExe        claude.exe path set by hand (empty = find automatically)
     MaxBudgetUsd     0 = unlimited; >0 is passed as --max-budget-usd
@@ -41,6 +42,9 @@ VARSAYILAN = {
     # 1.5 s while thinking (system/thinking_tokens); the longest gap seen
     # was 4.3 s. So 90 s of silence means the process really is dead.
     "Timeout": 90,
+    # Longest time one run of the AI's code may take before it is stopped
+    # and rolled back (execution/sure.py). 0 = no limit.
+    "RunLimit": 300,
     "Debug": False,
     "ClaudeExe": "",
     "MaxBudgetUsd": 0.0,
@@ -313,6 +317,10 @@ def zaman_asimi() -> int:
     """
     d = sayi("Timeout")
     return d if d > 0 else VARSAYILAN["Timeout"]
+
+
+def calisma_siniri() -> int:
+    return max(0, sayi("RunLimit"))
 
 
 def ayikla_acik() -> bool:
