@@ -1027,8 +1027,8 @@ class KediCADPanel(QtWidgets.QWidget):
         # Filled once per document: the copy from before the first AI change.
         if getattr(sonuc, "yedek", ""):
             self.mesaj_ekle("sistem",
-                            "Backup saved before the first change:\n"
-                            + sonuc.yedek)
+                            "Backup saved before the first change "
+                            "(KediCAD menu → Backups).")
         if sonuc.cikti:
             self.mesaj_ekle("sistem", sonuc.cikti)
         for u in sonuc.uyarilar:

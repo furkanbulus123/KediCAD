@@ -435,8 +435,12 @@ def yedek_dizini() -> Path:
     The second safety layer. Damage can pile up over a long session and the
     Ctrl+Z stack may not reach back far enough; the copy in this folder is
     the last resort — so it must survive an addon update (see veri_dizini).
+
+    Tests set KEDICAD_LOG_DIR; their backups go there too. They used to land
+    here: nearly all of the developer's 246 backups were test documents.
     """
-    d = veri_dizini() / "backups"
+    test = os.environ.get("KEDICAD_LOG_DIR", "").strip()
+    d = (Path(test) if test else veri_dizini()) / "backups"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

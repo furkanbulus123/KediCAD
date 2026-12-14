@@ -325,6 +325,17 @@ else:
             [panel.model_secici.itemText(i) for i in range(2)]
             == ["Opus 5.5", "Sonnet 5.5"])
 
+    bolum("yedek penceresi")
+    from kedicad import yedekler as _yd
+    from kedicad.ui.yedek_penceresi import YedekPenceresi
+    _yd.yeni_yol("PencereTest").write_text("x")
+    _yp = YedekPenceresi()
+    kontrol("yedek listede", _yp.liste.topLevelItemCount() >= 1)
+    kontrol("secim yokken 'Open a copy' KAPALI", not _yp.btn_ac.isEnabled())
+    _yp.liste.setCurrentItem(_yp.liste.topLevelItem(0))
+    kontrol("secince aciliyor", _yp.btn_ac.isEnabled())
+    _yp.deleteLater()
+
     # ILERI AL DUGMESI: bos yiginda basilabilir durmasin. Kullanicinin
     # istegi: "geri al'a basmadan once basilmasin".
     bolum("ileri al dugmesi — bos yiginda KAPALI")

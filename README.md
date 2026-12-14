@@ -109,6 +109,8 @@ delete it:
 
 - `LOG\` — plain-text chat logs (open them with the **History** button in the panel)
 - `backups\` — a copy of your document saved before the first AI change
+  (**KediCAD → Backups...** opens one). The newest 30 of each document are
+  kept; older ones are deleted after 30 days.
 
 Delete either folder at any time. (Up to v0.4.0 these lived inside the addon
 folder; KediCAD moves them over on first start.)

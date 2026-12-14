@@ -18,6 +18,7 @@ Rapor dosyaya satir satir yaziliyor (MANTIK 14.5).
 
 import os
 import sys
+from pathlib import Path
 
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, KOK)
@@ -136,7 +137,11 @@ kontrol("iki kez kapatmak patlatmiyor", ex._koruma._acik is False)
 bolum("yedek — ilk degisiklikten once, belge basina BIR kez")
 
 yedek_dizin = config.yedek_dizini()
-oncekiler = set(os.listdir(yedek_dizin))
+def _yedek_dosyalari():
+    return {str(p) for p in Path(yedek_dizin).rglob("*.FCStd")}
+
+
+oncekiler = _yedek_dosyalari()
 
 doc2 = App.newDocument("YedekTest")
 doc2.UndoMode = 1
@@ -155,9 +160,53 @@ s4 = ex2.calistir('doc.addObject("Part::Box", "Ikinci")\n', "ikinci")
 kontrol("IKINCI calistirmada yedek YOK (belge basina bir kez)",
         s4.yedek == "", s4.yedek)
 
-yeniler = set(os.listdir(yedek_dizin)) - oncekiler
+yeniler = _yedek_dosyalari() - oncekiler
 _yaz("       yeni yedek dosyasi: %s" % sorted(yeniler))
 kontrol("tam 1 yeni dosya olustu", len(yeniler) == 1, sorted(yeniler))
+
+kontrol("yedek BELGENIN KENDI klasorunde",
+        Path(s3.yedek).parent.name == "YedekTest", s3.yedek)
+
+bolum("yedek duzeni — son 30 hep kalir, fazlasi 30 gunden sonra silinir")
+import datetime as _dt
+import tempfile as _tf
+from kedicad import yedekler
+
+_kok = Path(_tf.mkdtemp(prefix="kedicad_yedek_"))
+_simdi = _dt.datetime(2026, 12, 14, 12, 0, 0)
+
+
+def _uydur(belge, gun, saniye=0):
+    z = _simdi - _dt.timedelta(days=gun, seconds=saniye)
+    (_kok / ("%s_%s.FCStd" % (belge, z.strftime("%Y-%m-%d_%H%M%S")))
+     ).write_text("x")
+
+
+for _i in range(35):
+    _uydur("Eski", 100 + _i)           # 35 eski kopya -> 30'u kalmali
+for _i in range(35):
+    _uydur("Unnamed", 1, _i)           # 35 YENI kopya -> hepsi kalmali
+_uydur("inek", 400)                    # tek ve cok eski -> kalmali
+_uydur("inek_2", 1)                    # benzer ad karismamali
+(_kok / "benim_dosyam.FCStd").write_text("x")     # bizim degil
+_sil = yedekler.duzenle(kok=_kok, simdi=_simdi)
+kontrol("yalniz 5 eski fazla silindi", _sil == 5, _sil)
+kontrol("eski belgenin son 30'u kaldi",
+        len(yedekler.listele("Eski", kok=_kok)) == 30)
+kontrol("yeni kopyalar sayi asilsa da SILINMEDI",
+        len(yedekler.listele("Unnamed", kok=_kok)) == 35)
+kontrol("tek kalan cok eski yedek SILINMEDI",
+        len(yedekler.listele("inek", kok=_kok)) == 1,
+        yedekler.listele("inek", kok=_kok))
+kontrol("bizim olmayan dosyaya DOKUNULMADI",
+        (_kok / "benim_dosyam.FCStd").exists())
+kontrol("acikta yedek kalmadi, klasorlere tasindi",
+        sorted(p.name for p in _kok.glob("*.FCStd")) == ["benim_dosyam.FCStd"])
+kontrol("ikinci calisma bir sey yapmaz",
+        yedekler.duzenle(kok=_kok, simdi=_simdi) == 0)
+kontrol("en yeni yedek basta",
+        yedekler.listele("Unnamed", kok=_kok)[0].zaman
+        > yedekler.listele("Unnamed", kok=_kok)[1].zaman)
 
 bolum("yedek alinamasa bile IS DEVAM EDER")
 ex3 = CodeExecutor()

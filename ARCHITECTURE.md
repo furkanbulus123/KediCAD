@@ -36,7 +36,7 @@ InitGui.py  ->  kedicad/ui/dock.py  ->  kedicad/conversation.py
 - **Your own edits are safe.** The panel's Undo refuses to undo a change that
   is not the AI's.
 - **Backups.** Before the first AI change in a document a copy is saved to
-  `.kedicad-backups/`.
+  FreeCAD's user data folder, `KediCAD/backups/<document>/` (`yedekler.py`).
 
 ## Tests
 

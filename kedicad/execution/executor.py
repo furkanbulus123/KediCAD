@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 
 import FreeCAD as App
 
-from .. import log
+from .. import config, log, yedekler
 from . import baski, dogrulama, islem, kesif, olcum
 
 # Window (seconds) in which running the same code a second time gets
@@ -627,12 +627,10 @@ class CodeExecutor:
         self._yedekli.add(ad)
 
         try:
-            from .. import config
-
-            damga = time.strftime("%Y-%m-%d_%H%M%S")
-            yol = config.yedek_dizini() / f"{ad}_{damga}.FCStd"
+            yol = yedekler.yeni_yol(ad)
             doc.saveCopy(str(yol))
             log.bilgi(f"backup saved: {yol}")
+            yedekler.duzenle()
             return str(yol)
         except Exception as e:                                   # noqa: BLE001
             log.uyari(f"backup failed ({e}); continuing")

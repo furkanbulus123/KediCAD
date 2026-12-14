@@ -274,7 +274,12 @@ try:
     from kedicad import config as _ayar
     import FreeCAD as _App
     _ud = str(_P(_App.getUserAppDataDir()).resolve())
+    # Testlerde yedekler KEDICAD_LOG_DIR'e gider; burada GERCEK yer olculuyor.
+    _test_kok = os.environ.pop("KEDICAD_LOG_DIR", "")
     _yd = str(_ayar.yedek_dizini().resolve())
+    os.environ["KEDICAD_LOG_DIR"] = _test_kok
+    kontrol("testlerin yedekleri kullanicinin klasorune KARISMIYOR",
+            not str(_ayar.yedek_dizini().resolve()).startswith(_ud))
     _ld = str(_ayar.log_dizini().resolve())
     _ek = str(_ayar.eklenti_dizini().resolve())
     kontrol("yedekler FreeCAD kullanici veri klasorunde",

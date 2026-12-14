@@ -151,11 +151,29 @@ class IzniGeriAl:
         return izin.verildi_mi()
 
 
+class Yedekler:
+    def GetResources(self):
+        return {
+            "MenuText": "Backups...",
+            "ToolTip": "Copies of your documents from before the first AI "
+                       "change: open one, or open the folder",
+        }
+
+    def Activated(self):
+        from .ui import yedek_penceresi
+
+        yedek_penceresi.goster(Gui.getMainWindow())
+
+    def IsActive(self):
+        return True
+
+
 KOMUTLAR = (
     ("KediCAD_ShowPanel", PaneliGoster()),
     ("KediCAD_UndoLastAIChange", SonAiDegisikliginiGeriAl()),
     ("KediCAD_ShowEverywhere", HerYerdeGoster()),
     ("KediCAD_WithdrawConsent", IzniGeriAl()),
+    ("KediCAD_Backups", Yedekler()),
 )
 
 # What goes on the workbench's own toolbar (the setting lives in the menu).

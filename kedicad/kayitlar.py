@@ -250,12 +250,10 @@ def _son_yedek(belge: str) -> str:
     if not ad:
         return ""
     try:
-        from . import config
+        from . import yedekler
 
-        d = config.yedek_dizini()
-        adaylar = sorted(Path(d).glob("%s_*.FCStd" % ad),
-                         key=lambda p: p.stat().st_mtime, reverse=True)
-        return str(adaylar[0]) if adaylar else ""
+        y = yedekler.listele(ad)
+        return str(y[0].yol) if y else ""
     except Exception:                                            # noqa: BLE001
         return ""
 
