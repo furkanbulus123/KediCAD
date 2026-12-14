@@ -1,141 +1,59 @@
 # KediCAD
 
-**An AI assistant that lives inside FreeCAD — and measures its work instead of guessing.**
+**Talk to FreeCAD. An AI assistant that builds with you, then measures what it built.**
 
-> **Windows only (10 / 11) for now.** macOS and Linux are not supported yet
-> ([#1](https://github.com/furkanbulus123/KediCAD/issues/1)).
+> **Windows 10 / 11 only for now.** Linux and macOS are [on the list](https://github.com/furkanbulus123/KediCAD/issues/1).
 
 https://github.com/user-attachments/assets/2cfa3f8e-b67b-40ed-ae7c-c576d6d24644
 
-You draw. You ask. KediCAD continues on the same live document. You keep going.
-Nothing is exported, nothing is lost, and every AI step is one `Ctrl+Z` away.
+You draw something, ask for the next step, and keep drawing. It all happens in
+the same open document.
 
----
+| ![Toy pickup truck](docs/truck.png) | ![Sailing ship](docs/ship.png) | ![Alien figurine](docs/alien.png) |
+|---|---|---|
+| Toy pickup truck | Sailing ship | Printable figurine in 3 parts |
 
-## Why KediCAD
+## Why I made it
 
-- **Verified, not eyeballed.** After every change KediCAD checks the geometry:
-  overlapping parts, open shells, invalid solids, volumes. An AI looking at a
-  screenshot says "looks fine" — KediCAD measures.
-- **One live document.** Hand-made and AI-made features sit in the same model
-  tree and stay parametric. Edit either one, any time.
-- **One step, one undo.** However many objects an AI turn creates, a single
-  `Ctrl+Z` rolls it back.
-- **Runs on your Claude subscription.** It drives the official Claude Code
-  CLI, so there is no separate API key to manage. Usage is drawn from your
-  plan's monthly Agent SDK credit (e.g. $20 on Pro); beyond that, standard
-  API rates apply.
+AI is happy to look at a screenshot and say "looks good" while two parts run
+through each other. KediCAD checks with numbers instead:
 
-| | |
-|---|---|
-| ![Toy pickup truck built step by step with KediCAD](docs/truck.png) | ![Sailing ship: KediCAD measures the hull and checks every part](docs/ship.png) |
-| *A toy pickup truck, built step by step in one live document.* | *A sailing ship: measured part by part, not eyeballed.* |
-| ![Alien figurine split into printable parts, overlap-checked](docs/alien.png) | ![A space elevator concept built with KediCAD](docs/space.png) |
-| *A 3-part printable figurine, checked for overlaps and fit.* | *A space elevator concept (below).* |
-
-*Not only parts — ideas too. A visual concept of a space elevator: a cable anchored on Earth's north pole, a climber cabin on its way up, a station in geostationary orbit and a counterweight beyond it, with the Moon, planets and a starfield around them. Asked "what is this", KediCAD reads the scene back from the document itself — every part, its size and where it sits.*
-
-## Requirements
-
-- **Windows 10 / 11 only** — macOS and Linux are not supported yet
-- [FreeCAD 1.1](https://www.freecad.org/downloads.php) (1.0 and older will not work)
-- [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code), signed in with a Claude Pro or Max plan
-
-> If `ANTHROPIC_API_KEY` is set, the CLI bills that API key instead of your
-> subscription. Unset it unless that is what you want.
+- **It measures every step.** Overlaps, broken solids, real sizes.
+- **You stay in charge.** Code runs only when you press **Run**, and one `Ctrl+Z` undoes the whole step.
+- **You can keep editing.** You get normal FreeCAD objects, not a frozen shape.
 
 ## Install
 
-```powershell
-git clone https://github.com/furkanbulus123/KediCAD.git
-cd KediCAD
-.\install.ps1
-```
+1. In FreeCAD 1.1, open **Tools → Addon manager**, search for **KediCAD** and install it.
+2. Install [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and run `claude` once to sign in. You need a Claude Pro or Max plan.
+3. Restart FreeCAD and pick **KediCAD** from the workbench list.
 
-The script finds FreeCAD, checks the `claude` command and links the folder into
-FreeCAD's `Mod` directory. No admin rights needed. Restart FreeCAD and pick
-**KediCAD** from the workbench list.
-
-## Usage
-
-Pick **KediCAD** from the workbench list and the panel opens. Click the cat
-icon in the toolbar to open it again later.
-
-Want the cat in every workbench, so you can call KediCAD while sketching or in
-Part Design? Turn on **KediCAD → Show KediCAD button in every workbench** once
-(it is off by default):
-
-![Where to find KediCAD: the cat icon in the FreeCAD toolbar](docs/where_to_find.png)
-
-Then describe what you want:
+Then just ask:
 
 > *"Add four M3 mounting holes, 5 mm from each corner."*
 
-| Button | What it does |
-|---|---|
-| **New** | Start a fresh conversation |
-| **Undo / Redo** | Step through AI changes |
-| **Model** | Opus or Sonnet |
-| **History** | Resume a past chat |
-| **@ Selection** | Puts the selected face, edge or object into your message: *"make @Pad.Face3 parallel to @Box.Face1"* |
-| **Low / Medium / High** | Effort: how much the model thinks |
+To point at something, select a face or edge and press **@ Selection**.
 
-## Privacy
+Want the cat in every workbench? Turn on **KediCAD → Show KediCAD button in every workbench**.
 
-KediCAD itself makes no network connections and collects no telemetry. The only
-external service is Anthropic, reached through the Claude Code CLI. **Nothing is
-sent until you agree:** the first time you send a message, KediCAD asks inside
-FreeCAD and lists exactly what goes out:
+![The cat icon in the FreeCAD toolbar](docs/where_to_find.png)
 
-- your messages,
-- a text description of the open document (its name and file path, object
-  names, labels, types, sizes, positions and the selection),
-- screenshots of the 3D view when it does a visual check,
-- after you run code: its output, errors and KediCAD's geometry check results,
-- the earlier messages of the same chat.
+## Good to know
 
-If that list ever changes, you are asked again. You can withdraw consent at any
-time from **KediCAD → Withdraw data-sharing consent**.
+- **Privacy:** your messages, a description of the open document, results of the code you run and some screenshots of the 3D view go to Anthropic. KediCAD asks you first, and collects nothing itself. [Full list](PRIVACY.md)
+- **Cost:** KediCAD is free. The AI uses your Claude plan. If `ANTHROPIC_API_KEY` is set, that key is billed instead.
+- **Backups:** your document is copied before the first AI change. Find the copies in **KediCAD → Backups...**
+- **"claude command not found"?** Do step 2 again, then restart FreeCAD.
 
-KediCAD's Claude session is kept separate from your own Claude Code setup: the
-model gets no tools and no file access, and your MCP servers, claude.ai
-connectors, settings, hooks and personal `CLAUDE.md` files are not loaded. Code
-runs only when you press **Run**, so read it first; a document from someone else
-could contain instructions meant for the AI.
+## Testers and contributors wanted
 
-Anthropic's [privacy policy](https://www.anthropic.com/legal/privacy) applies to
-that data. Everything else stays on your machine, in FreeCAD's user data
-folder (`%APPDATA%\FreeCAD\v1-1\KediCAD`), so updating the addon does not
-delete it:
+**Testing helps the most, and you don't need to write code.** Try KediCAD on a
+real part and [tell me](https://github.com/furkanbulus123/KediCAD/issues) what
+went well and what broke. The chat log helps a lot
+(**History** button). It contains your file names, so look through it before sharing.
 
-- `LOG\` — plain-text chat logs (open them with the **History** button in the panel)
-- `backups\` — a copy of your document saved before the first AI change
-  (**KediCAD → Backups...** opens one). The newest 30 of each document are
-  kept; older ones are deleted after 30 days.
+**Pull requests are welcome too**, big or small. Linux and macOS support is the
+most wanted one. Start with [CONTRIBUTING](CONTRIBUTING.md) and
+[ARCHITECTURE](ARCHITECTURE.md).
 
-Delete either folder at any time. (Up to v0.4.0 these lived inside the addon
-folder; KediCAD moves them over on first start.)
-
-## Troubleshooting
-
-- **"claude command not found"** — install the CLI
-  (`npm install -g @anthropic-ai/claude-code`), run `claude` once to sign in,
-  then restart FreeCAD.
-- **No KediCAD in the workbench list** — run `.\install.ps1` again and check the
-  `[x]` lines; restart FreeCAD.
-- **Unexpected API charges** — `ANTHROPIC_API_KEY` is set; see Requirements.
-- **Something else** — [open an issue](https://github.com/furkanbulus123/KediCAD/issues)
-  with the relevant part of the chat log from `LOG/`.
-
-## Tests & architecture
-
-See [ARCHITECTURE.md](ARCHITECTURE.md). Contributions are welcome — see
-[CONTRIBUTING.md](CONTRIBUTING.md).
-
-```powershell
-& "C:\Program Files\FreeCAD 1.1\bin\freecadcmd.exe" tests\test_yukleme_fc.py
-```
-
-## License
-
-[MIT](LICENSE)
+[MIT](LICENSE) license.
