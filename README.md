@@ -77,7 +77,7 @@ Then describe what you want:
 | **Undo / Redo** | Step through AI changes |
 | **Model** | Opus or Sonnet |
 | **History** | Resume a past chat |
-| **Fast / Deep** | How much the model thinks |
+| **Low / Medium / High** | Effort: how much the model thinks |
 
 ## Privacy
 

@@ -1083,12 +1083,8 @@ class KaliciTransport(ClaudeTransport):
             "--append-system-prompt", SISTEM_SOZLESMESI,
         ]
         # AMOUNT OF THINKING. 91-94% of the latency is thinking (measured, see
-        # config.EFORLAR). Empty string = the flag is not passed at all, the
-        # CLI uses its own default — that is a VALID choice, not a missing
-        # setting.
-        efor = config.efor()
-        if efor:
-            a += ["--effort", efor]
+        # config.EFORLAR).
+        a += ["--effort", config.efor()]
 
         if self._ilk_tur:
             a += ["--session-id", self._oturum]

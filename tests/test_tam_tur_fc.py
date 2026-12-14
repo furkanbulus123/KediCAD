@@ -619,17 +619,15 @@ try:
     kontrol("dogru deger geciyor", _a[_a.index("--effort") + 1] == "low", _a)
 
     _cfg.eforu_ayarla("")
-    _a = ctl.transport._argv()
-    kontrol("BOS DIZE secilince bayrak HIC gecmiyor (CLI varsayilani)",
-            "--effort" not in _a, _a)
-
-    _cfg.eforu_ayarla("high")
-    kontrol("listede olmayan deger varsayilana DUSUYOR (high cikarildi)",
-            _cfg.efor() == "", _cfg.efor())
+    kontrol("eski BOS ayar (v0.4.1) varsayilana dusuyor",
+            _cfg.efor() == "medium", _cfg.efor())
+    _cfg.eforu_ayarla("xhigh")
+    kontrol("listede olmayan deger varsayilana DUSUYOR",
+            _cfg.efor() == "medium", _cfg.efor())
 finally:
     _cfg.eforu_ayarla(_eski_efor)
 
-kontrol("iki secenek var", len(_cfg.EFORLAR) == 2,
+kontrol("uc secenek var", len(_cfg.EFORLAR) == 3,
         [e[0] for e in _cfg.EFORLAR])
 kontrol("model kutusu kisaldi (yer efor kutusuna gitti)",
         all(len(m[1]) <= 8 for m in _cfg.MODELLER),

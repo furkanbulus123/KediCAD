@@ -305,17 +305,25 @@ else:
     _degerler = [panel.efor_secici.itemData(i)
                  for i in range(panel.efor_secici.count())]
     _yaz("       efor secenekleri: %s" % _degerler)
-    kontrol("IKI secenek var (high olculdu ve CIKARILDI)",
-            len(_degerler) == 2, _degerler)
-    kontrol("'low' secenegi var", "low" in _degerler, _degerler)
-    kontrol("varsayilan BOS DIZE — CLI varsayilani, gecerli bir secim",
-            "" in _degerler, _degerler)
-    kontrol("'high' YOK (olculdu: varsayilandan da yavas)",
-            "high" not in _degerler, _degerler)
-    _eip = panel.efor_secici.itemData(0, QtCore.Qt.ToolTipRole) or ""
-    kontrol("ipucu OLCULEN rakami veriyor", "37" in _eip, _eip[:80])
-    kontrol("ipucu kalitenin OLCULMEDIGINI de soyluyor",
-            "NOT MEASURED" in _eip.upper(), _eip[:200])
+    kontrol("Anthropic'in seviyeleri: low, medium, high",
+            _degerler == ["low", "medium", "high"], _degerler)
+
+    # Kutu "Opus" diye baslar, ilk yanitta gercek surum yazilir.
+    from types import SimpleNamespace as _NS
+    from kedicad import config as _kc
+    kontrol("surum: opus-5-5 -> Opus 5.5",
+            _kc.model_etiketi("opus", "claude-opus-5-5") == "Opus 5.5")
+    kontrol("tarihli kimlik surumu bozmuyor",
+            _kc.model_etiketi("sonnet", "claude-sonnet-5-20260101") == "Sonnet 5",
+            _kc.model_etiketi("sonnet", "claude-sonnet-5-20260101"))
+    kontrol("baska aile / bos kimlik etiketi degistirmez",
+            _kc.model_etiketi("opus", "claude-sonnet-5-5") == ""
+            and _kc.model_etiketi("opus", "") == "")
+    panel._model_surumunu_yaz(_NS(model="claude-opus-5-5"))
+    panel._model_surumunu_yaz(_NS(model="claude-sonnet-5-5"))
+    kontrol("yanittan sonra kutu surumu gosteriyor",
+            [panel.model_secici.itemText(i) for i in range(2)]
+            == ["Opus 5.5", "Sonnet 5.5"])
 
     # ILERI AL DUGMESI: bos yiginda basilabilir durmasin. Kullanicinin
     # istegi: "geri al'a basmadan once basilmasin".

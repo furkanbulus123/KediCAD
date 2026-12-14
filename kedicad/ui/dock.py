@@ -493,9 +493,20 @@ class KediCADPanel(QtWidgets.QWidget):
         kutu.setToolTip("Speed / reliability trade-off.\n"
                         "Applies from the next message "
                         "(context is kept).")
+        # "Opus" becomes "Opus 5.5" after the first reply: let the box grow.
+        kutu.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToContents)
         kutu.currentIndexChanged.connect(self._model_degisti)
         self.model_secici = kutu
+        self.ctl.transport.tur_bitti.connect(self._model_surumunu_yaz)
         return kutu
+
+    def _model_surumunu_yaz(self, sonuc) -> None:
+        """Puts the real version in the box, from the model that answered."""
+        kutu = self.model_secici
+        for i in range(kutu.count()):
+            etiket = config.model_etiketi(kutu.itemData(i), sonuc.model)
+            if etiket and etiket != kutu.itemText(i):
+                kutu.setItemText(i, etiket)
 
     def _model_degisti(self, i: int) -> None:
         config.modeli_ayarla(self.model_secici.itemData(i))
@@ -509,8 +520,8 @@ class KediCADPanel(QtWidgets.QWidget):
         91-94% of output tokens are THINKING. So nine tenths of the expected
         wait is here.
 
-        The same prompt, 3 repeats: default median 116.1 s, `low` 37.0 s —
-        3.1x, with working code in all three. Details in config.EFORLAR.
+        The levels are Anthropic's own (--effort); measurements in
+        config.EFORLAR.
 
         Why a box SEPARATE FROM THE MODEL: two independent axes. "Think deep
         with Sonnet" and "take a quick look with Opus" are both meaningful
@@ -526,9 +537,7 @@ class KediCADPanel(QtWidgets.QWidget):
                 kutu.setCurrentIndex(i)
         kutu.setToolTip(
             "How much the model thinks.\n"
-            "Measured: 91-94% of the wait is thinking, not writing.\n"
-            "Fast = 3.1x quicker (116 s → 37 s).\n"
-            "Quality difference NOT measured — what Fast loses is unknown.\n"
+            "Most of the wait is thinking, not writing: lower is quicker.\n"
             "Applies from the next message (context is kept).")
         kutu.currentIndexChanged.connect(self._efor_degisti)
         self.efor_secici = kutu
@@ -536,7 +545,7 @@ class KediCADPanel(QtWidgets.QWidget):
 
     def _efor_degisti(self, i: int) -> None:
         config.eforu_ayarla(self.efor_secici.itemData(i))
-        self._ayar_uygula("Thinking", self.efor_secici.currentText())
+        self._ayar_uygula("Effort", self.efor_secici.currentText())
 
     def _ayar_uygula(self, ad: str, deger: str) -> None:
         """A setting that affects the process arguments changed — ACTUALLY apply it.

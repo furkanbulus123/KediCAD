@@ -4,7 +4,7 @@ FreeCAD settings are read/written with `App.ParamGet(...)` and persist in
 user.cfg; we do not invent a separate settings file. Keys:
 
     Model            "opus" | "sonnet"              chosen in the panel, see MODELLER
-    Efor             "" | "low"                     amount of thinking, see EFORLAR
+    Efor             "low" | "medium" | "high"      amount of thinking, see EFORLAR
     Timeout          seconds — NOT total time, SILENCE time (see below)
     Debug            verbose logging
     ClaudeExe        claude.exe path set by hand (empty = find automatically)
@@ -25,17 +25,15 @@ setting comes back.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 YOL = "User parameter:BaseApp/Preferences/Mod/KediCAD"
 
 VARSAYILAN = {
     "Model": "opus",
-    # Amount of thinking. Empty = CLI default (the slowest level measured).
-    # We do NOT change the default: the speed gain was measured, the
-    # QUALITY loss was not. The user picks it in the panel; once quality is
-    # measured the default can be revisited. See EFORLAR.
-    "Efor": "",
+    # Amount of thinking, passed as --effort. See EFORLAR.
+    "Efor": "medium",
     # A SILENCE limit, NOT total time. Measured: on a hard request the model
     # thought for 131 s and finished at 166 s — a 180 s clock on total time
     # barely missed it and would have cut a slightly harder reply and
@@ -157,6 +155,9 @@ def yaz(anahtar: str, deger) -> None:
 
 # Models selectable in the panel: (value, label, tooltip)
 #
+# The numbers below are from the Opus 5 / Sonnet 5 days, kept for the
+# reasoning; the tooltips no longer quote them.
+#
 # Measured (same prompt, with KediCAD's real argv):
 #
 #   model   request  total time          thinking  code block
@@ -190,16 +191,26 @@ def yaz(anahtar: str, deger) -> None:
 # a 270 px minimum width (measured). The top row set the panel's minimum
 # width, so the "make the panel narrower" request was impossible because of
 # it. The full label is not lost — it is the tooltip's first line.
+#
+# The value is an ALIAS: the CLI maps it to its newest model, so the version
+# is not written here - it would be wrong on an older or newer CLI. The panel
+# adds it once a reply says which model answered (see model_etiketi).
 MODELLER = [
     ("opus", "Opus", "Opus (higher quality)",
-     "Solves hard requests correctly. Measured: 87.5 s per turn on "
-     "average and 35% CHEAPER than Sonnet on the same task — it needs "
-     "fewer turns. This was the session that finished the job."),
+     "Best for hard or many-part designs."),
     ("sonnet", "Sonnet", "Sonnet (medium quality)",
-     "49.1 s per turn on average. Measured: same output speed as Opus "
-     "(78 vs 72 tokens/s) — the difference is Opus thinking twice as "
-     "long. On the same task it did not get the user's approval."),
+     "Lighter on your plan. Good for simple parts and small changes."),
 ]
+
+
+def model_etiketi(deger: str, model_kimligi: str) -> str:
+    """"opus", "claude-opus-5-5" -> "Opus 5.5". Empty if they do not match."""
+    e = re.match(r"claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)", model_kimligi or "")
+    if not e or e.group(1) != deger:
+        return ""
+    surum = e.group(2) + ("." + e.group(3) if e.group(3) else "")
+    return f"{deger.capitalize()} {surum}"
+
 
 # AMOUNT OF THINKING — the real source of latency. Measured (22 turns of two
 # real sessions):
@@ -228,19 +239,32 @@ MODELLER = [
 #
 # Same on Opus: default 87.0 s -> low 44.4 s (2.0x).
 #
-# CAREFUL — QUALITY WAS NOT MEASURED. This test had no system contract and
+# CAREFUL — QUALITY WAS NOT MEASURED. That test had no system contract and
 # no CLAUDE.md; in a real session the model weighs many more rules. We are
 # not saying "low is better", we are saying "thinking is adjustable". The
 # choice is the user's.
+#
+# MEASURED AGAIN with Opus 5.5 / Sonnet 5.5 (2026-12-14, CLI 2.1.346, real
+# contract + brief, "design a mug with a handle and a logo", 3 runs each).
+# Seconds for the whole reply (step 1 of the job); runs that asked a question first are
+# left out (n = runs that wrote code):
+#
+#             low             medium          high
+#   opus      23 (n=2)        25 (n=1)        36 (n=2)
+#   sonnet    - (n=0)         23 (n=3)        28 (n=3)
+#
+# Every code block ran without an error. Sonnet on low asked a question all
+# three times. So `high` is back (it no longer loses to the rest by much) and
+# medium is the default. Few runs: enough to pick a default, not to promise
+# a number in the tooltip. The names are Anthropic's own --effort levels;
+# xhigh and max are left out, they cost more time and quota.
 EFORLAR = [
-    ("low", "Fast", "Fast (thinks less)",
-     "Measured, 3 runs: 116.1 s -> 37.0 s, i.e. 3.1x (2.0x on Opus). "
-     "Good enough for measuring, inspecting, one-line changes. QUALITY "
-     "DIFFERENCE NOT MEASURED — what you lose is unknown."),
-    ("", "Deep", "Deep (CLI default)",
-     "No flag passed. Measured median 116.1 s. This is where you pay for "
-     "subtle diagnoses. NOTE: --effort high was tried and was even SLOWER "
-     "(129.6 s), so it is not listed."),
+    ("low", "Low", "Low effort",
+     "Thinks the least. Quick questions, measuring, one-line changes."),
+    ("medium", "Medium", "Medium effort (default)",
+     "A good balance for most work."),
+    ("high", "High", "High effort",
+     "Thinks longer. For hard shapes or when a fix keeps failing. Slower."),
 ]
 
 # Context window. The CLI DOES NOT REPORT IT - every field of the init and
@@ -268,15 +292,12 @@ def modeli_ayarla(ad: str) -> None:
 
 
 def efor() -> str:
-    """Amount of thinking. Empty string = no flag passed (CLI default).
+    """Amount of thinking (--effort).
 
-    The empty string is a VALID value — so it is read directly instead of
-    through `metin()`, and validity is checked against the list.
+    Up to v0.4.1 an empty string meant "no flag"; it is not in the list any
+    more, so an old setting falls back to the default.
     """
-    try:
-        d = _p().GetString("Efor", VARSAYILAN["Efor"])
-    except Exception:
-        d = VARSAYILAN["Efor"]
+    d = metin("Efor")
     return d if d in [e[0] for e in EFORLAR] else VARSAYILAN["Efor"]
 
 
