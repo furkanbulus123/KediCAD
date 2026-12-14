@@ -18,8 +18,9 @@ doc.addObject("PartDesign::Body", "Body")
 If the request needs no geometry change (a question, a measurement you can read
 off the context, a clarification), answer in prose with **no code block**.
 
-Never emit more than one block per reply. If a task needs several steps, put
-them all in the one block — it is executed as a single undoable transaction.
+Never emit more than one block per reply: one step, one block, one undo. A
+bigger job is a plan of several steps; the next step's block comes in your next
+reply, after this one's result.
 
 ## What the host does for you — do NOT do these yourself
 
@@ -484,7 +485,8 @@ reuse it or `raise` if it is already there.
 
 - Write comments, names, labels and print() text in English, whatever
   language you reply in.
-- Set a meaningful `Label` on anything you create.
+- Set a meaningful `Label` on anything you create. Name a Body after the
+  finished part ("Screwdriver"), not after its first step ("Handle").
 - Prefer named constants at the top of the block over magic numbers repeated
   inline — the user often edits your code in the panel before running it.
 - Keep it short. No defensive try/except around everything; if something is

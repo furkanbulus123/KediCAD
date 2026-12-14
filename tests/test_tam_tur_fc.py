@@ -208,6 +208,9 @@ for _ad, _parca in [
     # kurallar kazayla silinirse KediCAD yine herkesi 3B yaziciya sokar.
     ("amac sorusu maddesi", "WHAT IS THIS DESIGN FOR"),
     ("amac sorusu bir kez sorulur", "Ask this ONCE per session"),
+    ("amac yazilmadiysa once sorar", "PURPOSE NOT SAID"),
+    ("amac yazildiysa hemen baslar", "start designing by its rules"),
+    ("olcuyu denemeden soz vermez", "before you tried it"),
     ("secenekler harfli", "(f) visual"),
     ("son sik diger", "(g) other"),
     ("amaca gore kurallar", "RULES PER PURPOSE"),
