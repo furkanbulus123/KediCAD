@@ -53,7 +53,8 @@ class Kayit:
     @property
     def surdurulebilir(self) -> bool:
         """Without a session id `--resume` is impossible — the button stays disabled."""
-        return bool(self.oturum) and self.oturum != "nosession"
+        return (bool(self.oturum) and self.oturum != "nosession"
+                and not self.oturum.endswith("-codex-"))
 
     def etiket(self) -> str:
         tarih = self.baslama.replace("T", " ")[:16] or self.dosya.stem
