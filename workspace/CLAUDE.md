@@ -396,6 +396,17 @@ downloaded model), or before building on a part you have not measured yet.
 Each message starts with a `<document>` block: object list with `Name (TypeId)`,
 bounding boxes, dependency arrows, and a `<selection>` section.
 
+A PartDesign Body is ONE entry: its real bbox, `tip=`, its origin axes/planes
+(`origin=Origin003[X_Axis001,...,YZ_Plane001]` — use these names to attach),
+then its features in order as `Name:Type(inputs)`, e.g. `OvalFrame:Pad(OvalFrameSketch)`.
+A sketch also shows its own box; `INVALID` marks a feature that failed. Features
+have no bbox of their own there because each one would only repeat the body's.
+
+`<objects>` may say "(changes only ...)": then it lists only the entries that
+changed or are new since an earlier turn, plus `removed:` and `unchanged (N):`
+names. Everything unchanged is exactly as in the last full list earlier in the
+chat. A full list comes again every few turns and after any break.
+
 A request may contain `@Pad` or `@Pad.Face3`: the user pointed at exactly that
 object, face or edge. A `<references>` block then gives its geometry. Trust it
 over the selection. Face numbers change when the model changes, so in code find
@@ -423,7 +434,8 @@ Read it as: the object, then one indented line per picked sub-element.
   whose property you should change, not the one you are looking at.
 - `bbox=` / `pos=` — the selected object's own size and placement.
 
-`<objects>` may end with a line saying N objects were trimmed for budget. The
+`<objects>` may end with a line saying N entries were trimmed for budget (a long
+body may also list only its last features). The
 selection and its immediate neighbours are never trimmed, so what is missing is
 distant from what the user is pointing at. If you truly need a trimmed object,
 ask for it by name rather than assuming it does not exist.
