@@ -849,6 +849,125 @@ kontrol("App::Part de eleniyor",
 App.closeDocument(_gd.Name)
 
 App.closeDocument(_sd.Name)
+# ------------------------------------------- heykel dersleri (2026-12-16, MANTIK 58)
+bolum("govde KATLANIYOR — ozellikler tek tek olculmuyor")
+# Olculen: kuleye tek ozellik eklenince ~70 ozellik "dokunulmus" sayildi,
+# her biri govdenin AYNI seklini tekrar kontrol etti, sure ve satir yedi.
+_hd = App.newDocument("HeykelDersleri")
+_hb = _hd.addObject("PartDesign::Body", "Govde")
+_hoz = []
+for _i in range(5):
+    _f = _hd.addObject("PartDesign::AdditiveBox", "Kat%d" % _i)
+    _hb.addObject(_f)
+    _f.Length, _f.Width, _f.Height = 10, 10, 2
+    _f.Placement = App.Placement(App.Vector(0, 0, 2 * _i), App.Rotation())
+    _hoz.append(_f.Name)
+_hd.recompute()
+_hr = dg.dogrula(_hd, _hoz)
+_yaz("       " + _hr.metin().replace("\n", "\n       "))
+kontrol("5 ozellik -> TEK kontrol (govde)", _hr.bakilan == 1, _hr.bakilan)
+kontrol("govde olcum satiri var",
+        any(o.startswith("Govde: solids=1") for o in _hr.olcumler), _hr.olcumler)
+kontrol("ozellik basina olcum satiri YOK",
+        not any(o.startswith("Kat") for o in _hr.olcumler), _hr.olcumler)
+kontrol("saglam govdede bulgu yok", _hr.temiz, [str(b) for b in _hr.bulgular])
+
+bolum("bozuk ozellik ADIYLA soyleniyor")
+# Profili olmayan Pad hesaplanamaz (State Invalid). Sifir boylu kutu
+# denendi: 1.1'de Up-to-date kaliyor, hata vermiyor.
+_bozuk = _hd.addObject("PartDesign::Pad", "ProfilsizPad")
+_hb.addObject(_bozuk)
+_hd.recompute()
+_yaz("       ProfilsizPad State: %s" % list(_bozuk.State))
+if "Invalid" in _bozuk.State or "Error" in _bozuk.State:
+    _hr2 = dg.dogrula(_hd, ["ProfilsizPad"])
+    _yaz("       " + " | ".join(str(b) for b in _hr2.bulgular))
+    kontrol("bozuk ozellik 'feature failed' bulgusu",
+            any(b.tur == "feature failed" and b.nesne == "ProfilsizPad"
+                for b in _hr2.bulgular), [str(b) for b in _hr2.bulgular])
+else:
+    _yaz("       ATLANDI: profilsiz Pad bu surumde Invalid olmadi")
+_hb.removeObject(_bozuk)
+_hd.removeObject("ProfilsizPad")
+_hd.recompute()
+
+bolum("AG KONTROLU — kusur ADIMINDA ve bir kez")
+# Olculen: kanat derzinin acik kenari ve rakamlarin kendini kesmesi olustugu
+# adimda gorulmedi; 15 blok sonra print_check'te cikti.
+_ak = _hd.addObject("Part::Feature", "AgKati")
+_ak.Shape = Part.makeBox(10, 10, 10, App.Vector(200, 0, 0))
+_hd.recompute()
+_r1 = dg.dogrula(_hd, ["AgKati"])
+kontrol("temiz kati: 'mesh (0.1 mm) clean'",
+        any("mesh (0.1 mm) clean" in o and "AgKati" in o for o in _r1.olcumler),
+        _r1.olcumler)
+kontrol("ag kontrolu KOSAN listesinde",
+        any(k.startswith("mesh of solids") for k in _r1.kosan), _r1.kosan)
+_ak.Shape = Part.makeCompound([Part.makeBox(10, 10, 10, App.Vector(200, 0, 0)),
+                               Part.makeBox(10, 10, 10, App.Vector(205, 5, 5))])
+_hd.recompute()
+_r2 = dg.dogrula(_hd, ["AgKati"])
+_ag_bulgu = [str(b) for b in _r2.bulgular if b.tur == "mesh defect"]
+_yaz("       " + " | ".join(_ag_bulgu))
+kontrol("kendini kesen ag BULGU", bool(_ag_bulgu)
+        and "self-intersection" in _ag_bulgu[0], [str(b) for b in _r2.bulgular])
+kontrol("'BU ADIMDA bozuldu' diyor (once temizdi)",
+        bool(_ag_bulgu) and "BROKE IN THIS STEP" in _ag_bulgu[0], _ag_bulgu)
+kontrol("ilk kesisme KONUMU yaziyor",
+        bool(_ag_bulgu) and "first at (" in _ag_bulgu[0], _ag_bulgu)
+_r3 = dg.dogrula(_hd, ["AgKati"])
+kontrol("degismeyen kusur TEKRAR bulgu olmuyor",
+        not any(b.tur == "mesh defect" for b in _r3.bulgular),
+        [str(b) for b in _r3.bulgular])
+kontrol("...ama sessiz de kalmiyor ('still')",
+        any("still" in o and "AgKati" in o for o in _r3.olcumler), _r3.olcumler)
+_ak.Shape = Part.makeBox(10, 10, 10, App.Vector(200, 0, 0))
+_hd.recompute()
+_r4 = dg.dogrula(_hd, ["AgKati"])
+kontrol("duzelince 'mesh now clean'",
+        any("mesh now clean" in o for o in _r4.olcumler), _r4.olcumler)
+
+bolum("YUZ YUZE degen kutular olculmuyor (123 sn'lik distToShape)")
+_ya = _hd.addObject("Part::Feature", "YuzA")
+_ya.Shape = Part.makeBox(10, 10, 10, App.Vector(0, 300, 0))
+_yb = _hd.addObject("Part::Feature", "YuzB")
+_yb.Shape = Part.makeBox(10, 10, 10, App.Vector(10, 300, 0))
+_yc = _hd.addObject("Part::Feature", "YuzC")
+_yc.Shape = Part.makeBox(10, 10, 10, App.Vector(5, 300, 0))
+_hd.recompute()
+kontrol("yuz yuze kutular: yalniz temas",
+        _olcum._kutular_yalniz_degiyor_mu(_ya, _yb))
+kontrol("ust uste binen kutular: yalniz temas DEGIL",
+        not _olcum._kutular_yalniz_degiyor_mu(_ya, _yc))
+_hd.removeObject("YuzC")
+_hd.recompute()
+_r5 = dg.dogrula(_hd, ["YuzA"])
+kontrol("tarama yuz yuze cifti SAYIYOR ve olcmuyor",
+        any("face-to-face pairs not measured" in o for o in _r5.olcumler),
+        _r5.olcumler)
+kontrol("yuz yuze cift GECIS bulgusu degil",
+        not any(b.tur == "intersects" for b in _r5.bulgular),
+        [str(b) for b in _r5.bulgular])
+
+bolum("tarama yolunda yalniz HACIM")
+_va = Part.makeBox(10, 10, 10)
+_vb = Part.makeBox(10, 10, 10, App.Vector(5, 0, 0))
+_vc = Part.makeBox(10, 10, 10, App.Vector(50, 0, 0))
+_oa = _hd.addObject("Part::Feature", "HacimA"); _oa.Shape = _va
+_ob = _hd.addObject("Part::Feature", "HacimB"); _ob.Shape = _vb
+_oc = _hd.addObject("Part::Feature", "HacimC"); _oc.Shape = _vc
+_hd.recompute()
+_d1 = _olcum._cift_olc(_oa, _ob, mesafe_olc=False)
+kontrol("binen katilar: gecis + hacim",
+        _d1["gecis"] and abs(_d1["hacim"] - 500) < 1e-3, _d1.get("satir"))
+_d2 = _olcum._cift_olc(_oa, _oc, mesafe_olc=False)
+kontrol("ayri katilar: 'not intersecting' (mesafe olculmedi)",
+        _d2["hukum"] == "not intersecting" and not _d2["gecis"], _d2.get("satir"))
+_d3 = _olcum._cift_olc(_oa, _oc)
+kontrol("varsayilan yol mesafeyi hala olcuyor (check_overlap)",
+        _d3["hukum"] == "apart" and abs(_d3["mesafe"] - 40) < 1e-6, _d3.get("satir"))
+App.closeDocument(_hd.Name)
+
 _yaz("")
 _yaz("=" * 70)
 _yaz("GECTI %d   BASARISIZ %d" % (gecti, basarisiz))
