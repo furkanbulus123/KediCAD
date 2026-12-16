@@ -871,7 +871,8 @@ class CodeExecutor:
                                      & mevcut)
             sonuc.uyarilar = self._yumusak_hatalar(doc, sonuc.eklenen, kod)
             try:
-                sonuc.dogrulama = dogrulama.dogrula(doc, sonuc.dokunulan)
+                sonuc.dogrulama = dogrulama.dogrula(
+                    doc, sonuc.dokunulan, eklenen=sonuc.eklenen)
             except Exception as e:                       # noqa: BLE001
                 # Verification runs on top of a successful job. Failing here
                 # would turn a job that ended well into one that ended badly.
