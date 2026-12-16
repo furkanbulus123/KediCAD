@@ -2,8 +2,8 @@
 <package format="1" xmlns="https://wiki.freecad.org/Package_Metadata">
   <name>KediCAD</name>
   <description>AI assistant inside FreeCAD that measures its work instead of guessing</description>
-  <version>0.5.0</version>
-  <date>2026-12-14</date>
+  <version>0.6.0</version>
+  <date>2026-12-16</date>
   <maintainer email="furkanbulus123@gmail.com">Furkan Bulus</maintainer>
   <license>MIT</license>
   <url type="repository" branch="master">https://github.com/furkanbulus123/KediCAD</url>
