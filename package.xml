@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <package format="1" xmlns="https://wiki.freecad.org/Package_Metadata">
   <name>KediCAD</name>
-  <description>Windows only. AI assistant inside FreeCAD. You draw, the AI continues, you keep
-  going - all on one live document. It measures its work (overlaps, open shells,
-  inside-out solids, printability) instead of guessing.</description>
+  <description>AI assistant inside FreeCAD that measures its work instead of guessing</description>
   <version>0.5.0</version>
   <date>2026-12-14</date>
   <maintainer email="furkanbulus123@gmail.com">Furkan Bulus</maintainer>
