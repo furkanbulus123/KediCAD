@@ -282,6 +282,17 @@ EFORLAR = [
 # Opus 5 and Sonnet 5: 1M tokens.
 BAGLAM_SINIRI = 1_000_000
 
+# Where Claude Code SUMMARISES the chat on its own (auto-compact), which is
+# what the user actually runs into — not the catalog limit above. MEASURED
+# (heykel session, 2026-12-16): compact at 389 607 tokens -> 6 444, 46 s,
+# while the panel read "386k/1M" and looked a long way from full. The
+# summary keeps the gist and loses details; right after it the model
+# re-planned work the user had just undone.
+OZETLEME_NOKTASI = 390_000
+# Warn once per chat at this size, early enough to start a new chat on
+# purpose instead of being summarised mid-task.
+BAGLAM_UYARI_ESIGI = 250_000
+
 
 def baglam_siniri_kisa() -> str:
     n = BAGLAM_SINIRI
