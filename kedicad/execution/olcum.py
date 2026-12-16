@@ -48,7 +48,7 @@ import math
 
 import FreeCAD as App
 
-from ..kutu import gercek_kutu
+from ..kutu import AZAMI_YUZ, gercek_kutu
 
 
 def _np():
@@ -828,19 +828,89 @@ def _bbox_kesisiyor_mu(a, b, pay: float = 0.0) -> bool:
     is expensive in OCC. A 52-object document means 1326 pairs; the bbox
     test drops the vast majority in microseconds.
     """
-    def kutu(o):
-        # The BOX is carried, not the shape: the local box is remembered
-        # (kutu.py), a carried shape would be boxed again for every pair.
-        # Under a rotation the box only grows, which a pre-filter may do.
-        k, ust = _kutu(o), _ust_konum(o)
-        return k if k is None or ust is None else k.transformed(ust.toMatrix())
-
-    ka, kb = kutu(a), kutu(b)
+    ka, kb = _dunya_kutusu(a), _dunya_kutusu(b)
     if ka is None or kb is None:
         return True              # if we don't know we don't drop, let measuring decide
     return not (ka.XMax + pay < kb.XMin or kb.XMax + pay < ka.XMin
                 or ka.YMax + pay < kb.YMin or kb.YMax + pay < ka.YMin
                 or ka.ZMax + pay < kb.ZMin or kb.ZMax + pay < ka.ZMin)
+
+
+def _dunya_kutusu(o):
+    """The object's box in DOCUMENT coordinates, or None.
+
+    The BOX is carried, not the shape: the local box is remembered
+    (kutu.py), a carried shape would be boxed again for every pair. Under a
+    rotation the box only grows, which a pre-filter may do.
+    """
+    k, ust = _kutu(o), _ust_konum(o)
+    return k if k is None or ust is None else k.transformed(ust.toMatrix())
+
+
+# Thickness under which two boxes "only touch". A real overlap thinner than
+# a tenth of a micron is no overlap at all.
+_TEMAS_KALINLIGI = 1e-4
+
+
+def _kesin_dunya_kutusu(o):
+    """EXACT box in document coordinates, or None.
+
+    `gercek_kutu` gives up above 1500 faces and returns the plain box, and
+    the plain box can be SMALLER than the shape once it has been drawn
+    (kutu.py measured 29.90 for a 30 mm part). A too-small box could make a
+    thin overlap look like mere contact, so the touch test pays for the
+    exact box. Measured on the heykel model: 0.02-0.03 s for the ~2800-face
+    wings and tower print.
+    """
+    try:
+        k = o.Mesh.BoundBox
+    except Exception:                                            # noqa: BLE001
+        try:
+            s = o.Shape
+            if len(s.Faces) <= AZAMI_YUZ:
+                k = gercek_kutu(s)
+            else:
+                k = s.optimalBoundingBox(False, False)
+                if not k.isValid():
+                    return None
+        except Exception:                                        # noqa: BLE001
+            return None
+    ust = _ust_konum(o)
+    return k if ust is None else k.transformed(ust.toMatrix())
+
+
+def _kalinlik(ka, kb) -> float:
+    return min(min(ka.XMax, kb.XMax) - max(ka.XMin, kb.XMin),
+               min(ka.YMax, kb.YMax) - max(ka.YMin, kb.YMin),
+               min(ka.ZMax, kb.ZMax) - max(ka.ZMin, kb.ZMin))
+
+
+def _kutular_yalniz_degiyor_mu(a, b) -> bool:
+    """True when the two boxes meet only in a ZERO-THICKNESS slab.
+
+    Then the shapes cannot pass through each other — at most they touch —
+    and the boolean is not needed. MEASURED (heykel, 2026-12-16): the wings,
+    the tower and the end piers sit face to face at X = 28/132/168/272;
+    every one of those pairs went through the full measurement and the host
+    overlap scan ran out of time on 33 of 48 runs.
+
+    The decision is made on EXACT boxes (see _kesin_dunya_kutusu). A box can
+    only be larger than the shape then — that makes the slab thicker, never
+    thinner — so a real overlap is never skipped. Under a rotation the box
+    grows too, in the same safe direction.
+    """
+    ka, kb = _dunya_kutusu(a), _dunya_kutusu(b)
+    if ka is None or kb is None:
+        return False
+    try:
+        if _kalinlik(ka, kb) > _TEMAS_KALINLIGI:
+            return False
+        ka, kb = _kesin_dunya_kutusu(a), _kesin_dunya_kutusu(b)
+        if ka is None or kb is None:
+            return False
+        return _kalinlik(ka, kb) <= _TEMAS_KALINLIGI
+    except Exception:                                            # noqa: BLE001
+        return False
 
 
 def _kati_mi(sekil) -> bool:
@@ -890,7 +960,7 @@ def _egri_ici_geciyor_mu(kesit, sa, sb) -> bool:
     return False
 
 
-def _cift_olc(a, b) -> dict:
+def _cift_olc(a, b, mesafe_olc: bool = True) -> dict:
     """Measurement for one pair — the right test is chosen by shape KIND.
 
     MEASURED in a real session and measured again here with real OCC
@@ -911,6 +981,13 @@ def _cift_olc(a, b) -> dict:
     `distToShape` is measured in every case: it answers "do they touch".
 
     Returns: {"hukum", "mesafe", "hacim", "kesit_uzunluk", "satir", "gecis"}
+
+    `mesafe_olc=False` (the host's after-run scan): for SOLID x SOLID only
+    the common volume is computed — that alone decides "passes through".
+    MEASURED on the heykel model (2026-12-16), LeftWing x TowerPrint, two
+    ~2800-face solids touching face to face: distToShape 123 s, common
+    1.5 s, section 0.8 s. The scan only reports pass-throughs, so the
+    distance was 98% of its cost and none of its output.
     """
     sa, sb = _dunya_sekli(a), _dunya_sekli(b)
     ad_a = getattr(a, "Name", "a")
@@ -933,12 +1010,17 @@ def _cift_olc(a, b) -> dict:
                       f"(mesh — pass-through test NOT RUN, distance only)")
         return d
 
-    try:
-        d["mesafe"] = float(sa.distToShape(sb)[0])
-    except Exception:                                            # noqa: BLE001
-        d["mesafe"] = float("nan")
-
     kati_a, kati_b = _kati_mi(sa), _kati_mi(sb)
+    yalniz_hacim = not mesafe_olc and kati_a and kati_b
+
+    if yalniz_hacim:
+        d["mesafe"] = float("nan")
+    else:
+        try:
+            d["mesafe"] = float(sa.distToShape(sb)[0])
+        except Exception:                                        # noqa: BLE001
+            d["mesafe"] = float("nan")
+
     ortak = None
     try:
         ortak = sa.common(sb)
@@ -949,11 +1031,12 @@ def _cift_olc(a, b) -> dict:
         d["ortak_alan"] = 0.0
 
     kesit = None
-    try:
-        kesit = sa.section(sb)
-        d["kesit_uzunluk"] = float(sum(e.Length for e in kesit.Edges))
-    except Exception:                                            # noqa: BLE001
-        d["kesit_uzunluk"] = 0.0
+    if not yalniz_hacim:
+        try:
+            kesit = sa.section(sb)
+            d["kesit_uzunluk"] = float(sum(e.Length for e in kesit.Edges))
+        except Exception:                                        # noqa: BLE001
+            d["kesit_uzunluk"] = 0.0
 
     nasil: list[str] = []
     if kati_a and kati_b:
@@ -1023,6 +1106,10 @@ def _cift_olc(a, b) -> dict:
     if d["gecis"]:
         d["hukum"] = "INTERSECTS"
         d["satir"] = f"{ad_a} x {ad_b}: INTERSECTS — " + ", ".join(nasil)
+    elif yalniz_hacim:
+        d["hukum"] = "not intersecting"
+        d["satir"] = (f"{ad_a} <-> {ad_b}: no common volume "
+                      f"(distance not measured)")
     elif d["mesafe"] < _TEMAS_ESIGI:
         d["hukum"] = "touching"
         d["satir"] = (f"{ad_a} <-> {ad_b}: touching (0 mm) — does NOT pass "
