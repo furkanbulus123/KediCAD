@@ -767,6 +767,9 @@ class KediCADPanel(QtWidgets.QWidget):
         "istek gonderildi": "request sent",
         "dusunuyor": "thinking",
         "yaziyor": "writing",
+        # The CLI is summarising the chat (measured: 46 s). Without a name
+        # the panel looked frozen for that long.
+        "baglam ozetleniyor": "compacting chat history",
     }
 
     def _asama(self, asama: str) -> None:
