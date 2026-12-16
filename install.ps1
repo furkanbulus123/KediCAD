@@ -80,7 +80,9 @@ if ($fc) {
 }
 
 # --- 3. Claude Code CLI -------------------------------------------------
-Header "3) Claude Code CLI"
+Header "3) Claude Code / Codex CLI"
+$codex = Get-Command codex -ErrorAction SilentlyContinue
+if ($codex) { Ok "Codex found: $($codex.Source)" }
 $claude = Get-Command claude -ErrorAction SilentlyContinue
 if ($claude) {
     Ok "command found: $($claude.Source)"
@@ -90,15 +92,21 @@ if ($claude) {
         $cv = $null
     }
     if ($cv) { Ok "version $cv" } else { Warn "claude --version did not answer" }
+} elseif ($codex) {
+    Ok "Choose Sol or Astra in the panel to use Codex."
 } else {
-    Fail "the claude command is not on PATH"
+    Fail "Neither claude nor codex was found on PATH"
+    Write-Host "      npm install -g @openai/codex"
+    Write-Host "      or"
     Write-Host "      npm install -g @anthropic-ai/claude-code"
-    Write-Host "      then:  claude     (sign in with your Claude plan in the browser)"
+    Write-Host "      Sign in with the CLI you installed (codex or claude)."
 }
 
 # --- 4. Subscription or API key -----------------------------------------
 Header "4) Subscription or API key"
-if ($env:ANTHROPIC_API_KEY) {
+if (-not $claude) {
+    Ok "Codex uses its own sign-in settings."
+} elseif ($env:ANTHROPIC_API_KEY) {
     Warn "ANTHROPIC_API_KEY is set - the CLI will bill that API key, not your plan."
     Write-Host '      To remove it permanently:'
     Write-Host '      [Environment]::SetEnvironmentVariable("ANTHROPIC_API_KEY",$null,"User")'
