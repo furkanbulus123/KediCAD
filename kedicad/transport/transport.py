@@ -10,6 +10,16 @@ The stream schema was NOT GUESSED, it was derived by measuring real output
 
     system / subtype=init      the session id is here
     system / subtype=status    status="requesting" — the request is on its way
+    system / subtype=compact_boundary
+                               the CLI SUMMARISED the conversation to free
+                               context (auto when the window fills, ~390K
+                               tokens on Opus 5.5 — measured in the heykel
+                               session 2026-12-16). compact_metadata:
+                               trigger, pre_tokens, post_tokens. Field names
+                               read from the CLI binary; the event itself is
+                               in the session transcript.
+    system / subtype=status status="compacting"
+                               the summary is being written (took 46 s)
     system / subtype=thinking_tokens
                                HEARTBEAT. estimated_tokens (cumulative) +
                                estimated_tokens_delta. Arrives every ~1.5 s
@@ -795,6 +805,13 @@ class TurSonucu:
     # now, and the dollar equivalent only stays in the tooltip.
     maliyet_usd: float = 0.0
 
+    # The CLI compacted the conversation during this turn:
+    # {"tetik": "auto"|"manual", "once": pre_tokens, "sonra": post_tokens}.
+    # None when it did not. WHY it is carried: the compaction used to be
+    # invisible — the heykel session lost 383K tokens of history at 11:11,
+    # waited 46 s, and neither the log nor the panel said a word.
+    ozetleme: dict | None = None
+
     # Token breakdown (from result.usage). It has to be split in four
     # because these are not the same thing: tokens READ from the cache are
     # very cheap, tokens WRITTEN to the cache are expensive.
@@ -836,6 +853,32 @@ class TurSonucu:
         if self.tk_son_istem > 0:
             return self.tk_son_istem
         return self.tk_girdi + self.tk_onbellek_okuma + self.tk_onbellek_yazma
+
+
+def _ozetleme_bilgisi(m: dict) -> dict:
+    """compact_boundary line -> {"tetik", "once", "sonra"}. NEVER raises.
+
+    Both spellings are read: the stream uses snake_case (`compact_metadata`,
+    `pre_tokens`), the transcript file camelCase (`compactMetadata`,
+    `preTokens`). A missing number stays 0 — the event alone is the news.
+    """
+    md = m.get("compact_metadata") or m.get("compactMetadata") or {}
+    if not isinstance(md, dict):
+        md = {}
+
+    def _n(*adlar) -> int:
+        for ad in adlar:
+            try:
+                v = int(md.get(ad) or 0)
+            except Exception:
+                v = 0
+            if v:
+                return v
+        return 0
+
+    return {"tetik": str(md.get("trigger") or "auto"),
+            "once": _n("pre_tokens", "preTokens"),
+            "sonra": _n("post_tokens", "postTokens")}
 
 
 class ClaudeTransport(QtCore.QObject):
@@ -890,6 +933,7 @@ class KaliciTransport(ClaudeTransport):
         self._zaman_asti = False
         self._api_cagrisi = 0
         self._tk_son_istem = 0
+        self._ozetleme: dict | None = None
         self._yeniden_baslat_gerek = False
 
         self._proc.satir.connect(self._satir_geldi)
@@ -1001,6 +1045,7 @@ class KaliciTransport(ClaudeTransport):
         self._zaman_asti = False
         self._api_cagrisi = 0
         self._tk_son_istem = 0
+        self._ozetleme = None
         self._mesgul = True
 
         self.durum_degisti.emit("calisiyor")
@@ -1153,6 +1198,10 @@ class KaliciTransport(ClaudeTransport):
                 self.asama.emit("dusunuyor")
             elif alt == "status" and m.get("status") == "requesting":
                 self.asama.emit("istek gonderildi")
+            elif alt == "status" and m.get("status") == "compacting":
+                self.asama.emit("baglam ozetleniyor")
+            elif alt == "compact_boundary":
+                self._ozetleme = _ozetleme_bilgisi(m)
         elif tip == "stream_event":
             self._olay(m.get("event") or {})
         elif tip == "rate_limit_event":
@@ -1319,6 +1368,7 @@ class KaliciTransport(ClaudeTransport):
             tk_onbellek_yazma=_t("cache_creation_input_tokens"),
             api_cagrisi=self._api_cagrisi,
             tk_son_istem=self._tk_son_istem,
+            ozetleme=self._ozetleme,
             sure_ms=int(nesne.get("duration_ms", 0) or 0),
             aciklama=("" if not hata_mi else (metin or "unknown error")),
             ham=nesne,
