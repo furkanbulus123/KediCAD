@@ -1,9 +1,8 @@
 # Privacy
 
-KediCAD itself makes no network connections and collects no telemetry. The only
-external service is Anthropic, reached through the Claude Code CLI. **Nothing is
-sent until you agree:** the first time you send a message, KediCAD asks inside
-FreeCAD and lists exactly what goes out:
+KediCAD collects no telemetry. Opus and Sonnet use Anthropic through Claude Code.
+Sol and Astra use OpenAI through Codex CLI. FreeCAD asks for consent separately
+before sending the first request to each provider. Requests can include
 
 - your messages,
 - a text description of the open document (its name and file path, object
@@ -21,10 +20,15 @@ connectors, settings, hooks and personal `CLAUDE.md` files are not loaded. Code
 runs only when you press **Run**, so read it first; a document from someone else
 could contain instructions meant for the AI.
 
-Anthropic's [privacy policy](https://www.anthropic.com/legal/privacy) applies to
-that data. Everything else stays on your machine, in FreeCAD's user data
-folder (`%APPDATA%\FreeCAD\v1-1\KediCAD`), so updating the addon does not
-delete it:
+Codex uses your local CLI configuration and saves its own conversation history.
+KediCAD requests a read-only sandbox, disables shell and web search, and
+rejects tool approval requests. Check your Codex settings for other configured
+integrations before sharing sensitive designs.
+
+The applicable policy is [Anthropic's](https://www.anthropic.com/legal/privacy)
+or [OpenAI's](https://openai.com/policies/privacy-policy/), depending on the model.
+KediCAD keeps its own logs and backups in FreeCAD's user data folder
+(`%APPDATA%\FreeCAD\v1-1\KediCAD`).
 
 - `LOG\` — plain-text chat logs (open them with the **History** button in the panel)
 - `backups\` — a copy of your document saved before the first AI change
