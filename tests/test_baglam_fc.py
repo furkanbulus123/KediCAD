@@ -239,6 +239,105 @@ kontrol("olmayan yuzey sessiz gecilmiyor",
         "NOT FOUND" in sz.isaret_metni("@Kutu.Face99", _rd))
 kontrol("isaret yoksa blok da yok", sz.isaret_metni("kutu yap", _rd) == "")
 
+# ------------------------------------------------- govde tek kayit (2026-12-16)
+bolum("govde TEK kayit — heykel gunlugu, MANTIK 58")
+# Olculen: ozetlemeden once mesajlarin %80'i nesne listesiydi; her PartDesign
+# ozelligi govdenin AYNI kutusunu tasiyordu, orijin eksenleri listeyi
+# dolduruyordu ve butce govde satirlarinin KENDISINI atiyordu.
+_gd = App.newDocument("GovdeTest")
+_gv = _gd.addObject("PartDesign::Body", "Govde")
+_gk = _gd.addObject("PartDesign::AdditiveBox", "Taban")
+_gv.addObject(_gk)
+_gk.Length, _gk.Width, _gk.Height = 30, 20, 10
+_ges = _gd.addObject("Sketcher::SketchObject", "Eskiz")
+_gv.addObject(_ges)
+_ges.MapMode = "Deactivated"
+_ges.Placement = App.Placement(App.Vector(0, 0, 10), App.Rotation())
+import Part as _P
+_ges.addGeometry(_P.LineSegment(App.Vector(5, 5, 0), App.Vector(15, 5, 0)))
+_ges.addGeometry(_P.LineSegment(App.Vector(15, 5, 0), App.Vector(15, 15, 0)))
+_ges.addGeometry(_P.LineSegment(App.Vector(15, 15, 0), App.Vector(5, 15, 0)))
+_ges.addGeometry(_P.LineSegment(App.Vector(5, 15, 0), App.Vector(5, 5, 0)))
+_gp = _gd.addObject("PartDesign::Pad", "Cikinti")
+_gv.addObject(_gp)
+_gp.Profile = _ges
+_gp.Length = 5
+_gd.recompute()
+_gm = sz.belge_metni(_gd, butce=10**9)
+_yaz(_gm)
+kontrol("govde TEK satirla baslar ve gercek olcusunu verir",
+        "Govde (PartDesign::Body) 30x20x15 mm" in _gm, _gm[:400])
+kontrol("tip yaziyor", "tip=Cikinti" in _gm)
+kontrol("orijin satiri YOK ama eksen/duzlem ADLARI govdede",
+        "(App::Origin)" not in _gm and "(App::Plane)" not in _gm
+        and "XY_Plane" in _gm and "origin=" in _gm, _gm)
+kontrol("ozellikler SIRAYLA, turuyle ve girdisiyle",
+        "Taban:AdditiveBox" in _gm and "Cikinti:Pad(Eskiz)" in _gm
+        and _gm.index("Taban:") < _gm.index("Cikinti:"), _gm)
+kontrol("ozelligin govde kutusu TEKRAR yazilmiyor",
+        _gm.count("30x20x15") == 1, _gm.count("30x20x15"))
+kontrol("eskiz kendi kutusunu koruyor", "Eskiz:Sketch[10x10x0 mm" in _gm, _gm)
+kontrol("milyonda bir mm sifir yaziliyor", sz._sayi(-5.59552e-14) == "0"
+        and sz._sayi(3.55271e-15) == "0" and sz._sayi(0.001) == "0.001")
+
+bolum("govde — butcede once KISALIR, sonra atilir")
+for _i in range(30):
+    _f = _gd.addObject("PartDesign::AdditiveBox", "Ek%d" % _i)
+    _gv.addObject(_f)
+    _f.Placement = App.Placement(App.Vector(_i, 0, 0), App.Rotation())
+_gd.recompute()
+_tam = sz.belge_metni(_gd, butce=10**9)
+_kis = sz.belge_metni(_gd, butce=len(_tam) - 200)
+_yaz("       tam %d, kisa %d" % (len(_tam), len(_kis)))
+kontrol("govde satiri butcede DURUYOR", "Govde (PartDesign::Body)" in _kis, _kis[-500:])
+kontrol("kisaltma SOYLENIYOR", "not listed for budget" in _kis, _kis[-500:])
+kontrol("son ozellik korundu", "Ek29:AdditiveBox" in _kis, _kis[-300:])
+
+bolum("hafiza — degismeyen liste tekrar gitmiyor")
+_h = sz.NesneHafizasi()
+_m1 = sz.belge_metni(_gd, hafiza=_h)
+kontrol("ilk tur TAM liste", "changes only" not in _m1 and "Govde (PartDesign::Body)" in _m1)
+_m2 = sz.belge_metni(_gd, hafiza=_h)
+_yaz("       ilk %d, degismeden %d karakter" % (len(_m1), len(_m2)))
+kontrol("degisiklik yoksa KISA", "changes only" in _m2 and len(_m2) < len(_m1) / 2,
+        _m2[-300:])
+kontrol("degismeyenler ADIYLA sayiliyor", "unchanged (" in _m2 and "Govde" in _m2, _m2)
+_yeni = _gd.addObject("Part::Box", "YeniKutu")
+_gd.recompute()
+_m3 = sz.belge_metni(_gd, hafiza=_h)
+kontrol("yeni nesne TAM satiriyla geliyor",
+        "YeniKutu (Part::Box)" in _m3 and "changes only" in _m3, _m3)
+kontrol("degismeyen govde tekrar YAZILMIYOR",
+        "Govde (PartDesign::Body)" not in _m3, _m3)
+_gd.removeObject("YeniKutu")
+_gd.recompute()
+_m4 = sz.belge_metni(_gd, hafiza=_h)
+kontrol("silinen SOYLENIYOR", "removed: YeniKutu" in _m4, _m4)
+_h.sifirla()
+_m5 = sz.belge_metni(_gd, hafiza=_h)
+kontrol("sifirlaninca (ozet/hata/yeni sohbet) TAM liste", "changes only" not in _m5
+        and "Govde (PartDesign::Body)" in _m5)
+for _i in range(sz.NesneHafizasi.TAM_ARALIK):
+    _son = sz.belge_metni(_gd, hafiza=_h)
+kontrol("her TAM_ARALIK turda bir TAM liste", "changes only" not in _son, _son[-200:])
+_bd = App.newDocument("BaskaBelge")
+kontrol("baska belge acilinca TAM liste",
+        "changes only" not in sz.belge_metni(_bd, hafiza=_h))
+App.closeDocument(_bd.Name)
+App.closeDocument(_gd.Name)
+
+bolum("ozetleme olayi okunuyor (transport)")
+from kedicad.transport import transport as _tr
+_oz = _tr._ozetleme_bilgisi({"type": "system", "subtype": "compact_boundary",
+                             "compact_metadata": {"trigger": "auto",
+                                                  "pre_tokens": 389607,
+                                                  "post_tokens": 6444}})
+kontrol("snake_case alanlar", _oz == {"tetik": "auto", "once": 389607, "sonra": 6444}, _oz)
+_oz2 = _tr._ozetleme_bilgisi({"compactMetadata": {"trigger": "manual", "preTokens": 5}})
+kontrol("camelCase ve eksik alan patlatmiyor",
+        _oz2 == {"tetik": "manual", "once": 5, "sonra": 0}, _oz2)
+kontrol("bos olay patlatmiyor", _tr._ozetleme_bilgisi({})["tetik"] == "auto")
+
 _yaz("")
 _yaz("=" * 70)
 _yaz("GECTI %d   BASARISIZ %d" % (gecti, basarisiz))
