@@ -289,6 +289,28 @@ def _desen_kontrolu(o, sekil, rapor: Rapor) -> None:
             f"Originals is filled and body.Tip was moved to the pattern"))
 
 
+# isValid() is the slowest single check: measured 4.6 s on the heykel tower
+# print and 6.7 s on a wing (2800 faces). It is kept — it is a real check —
+# but not repeated for a shape whose geometry did not change.
+_gecerlilik_hafiza: dict = {}
+
+
+def _gecerli_mi(o, sekil) -> bool:
+    try:
+        anahtar = (o.Document.Name, o.Name)
+        iz = _parmak_izi(sekil)
+    except Exception:                                            # noqa: BLE001
+        return bool(sekil.isValid())
+    onceki = _gecerlilik_hafiza.get(anahtar)
+    if onceki is not None and onceki[0] == iz:
+        return onceki[1]
+    sonuc = bool(sekil.isValid())
+    if len(_gecerlilik_hafiza) >= _AG_HAFIZA_SINIRI:
+        _gecerlilik_hafiza.clear()
+    _gecerlilik_hafiza[anahtar] = (iz, sonuc)
+    return sonuc
+
+
 def _bir_nesne(o, rapor: Rapor) -> None:
     """Checks one object. NEVER RAISES under any condition.
 
@@ -319,7 +341,7 @@ def _bir_nesne(o, rapor: Rapor) -> None:
     _desen_kontrolu(o, sekil, rapor)
 
     try:
-        if not sekil.isValid():
+        if not _gecerli_mi(o, sekil):
             rapor.bulgular.append(
                 Bulgu(ad, "invalid topology",
                       "Shape.isValid() False — if later booleans build on "
@@ -483,14 +505,23 @@ def _cakisma_taramasi(doc, adlar, rapor: "Rapor",
     # Candidate pool: measurable parts in the document with volume/faces.
     # Sketches and 2D scaffolding stay out — intersection curves show up
     # everywhere and none of them is a defect.
+    # Body features are dropped BEFORE their shapes are read: measured on
+    # the heykel model (256 objects), building the pool through
+    # ilgili_nesneler — which reads every shape's volume to sort — took
+    # ~6 s, so the 1 s pair budget was spent before the first pair and the
+    # face-to-face pairs were reported as "not run".
     adaylar = []
-    for o in _kesif.ilgili_nesneler(doc):
+    for o in doc.Objects:
+        if _kesif._atlanir_mi(o) or _kesif.govdesi(o) is not None:
+            continue
         s = olcum._sekil_al(o)
         if s is None or not s.Faces:
             continue
-        if _kesif.tuketilmis_mi(o) or _kesif.govdesi(o) is not None:
+        if _kesif.tuketilmis_mi(o):
             continue
         adaylar.append(o)
+    # What the user sees first, the same preference as ilgili_nesneler.
+    adaylar.sort(key=lambda o: not bool(getattr(o, "Visibility", True)))
 
     rapor.kosan.append("overlap (touched objects x bbox-intersecting neighbours; "
                        "excluding cut bases/mirror sources)")
@@ -499,6 +530,7 @@ def _cakisma_taramasi(doc, adlar, rapor: "Rapor",
     bakilan = 0
     bakilmayan = 0
     zaten_yazili = 0
+    yalniz_temas = 0
     gorulen = set()
     for a in dokunulan:
         for b in adaylar:
@@ -508,16 +540,26 @@ def _cakisma_taramasi(doc, adlar, rapor: "Rapor",
             if anahtar in gorulen:
                 continue
             gorulen.add(anahtar)
-            if time.time() - t0 > sure_butcesi:
-                bakilmayan += 1
-                continue
+            # The cheap filters run BEFORE the clock: a pair whose boxes do
+            # not even meet was counted as "not run (time limit)" before —
+            # measured, 5 of 5 "skipped" pairs on the heykel model were such.
             if not olcum._bbox_kesisiyor_mu(a, b):
                 continue
             if _akraba_mi(a, b):
                 # A boolean's input overlaps its result; not a defect.
                 continue
+            if time.time() - t0 > sure_butcesi:
+                bakilmayan += 1
+                continue
+            if olcum._kutular_yalniz_degiyor_mu(a, b):
+                # Face-to-face neighbours (see the function): they can
+                # touch, not pass through. Counted, not measured.
+                yalniz_temas += 1
+                continue
             bakilan += 1
-            d = olcum._cift_olc(a, b)
+            # Volume only: the scan reports pass-throughs, and the distance
+            # was 98% of the cost (123 s of 125 on one pair, measured).
+            d = olcum._cift_olc(a, b, mesafe_olc=False)
             if d.get("gecis"):
                 # If the block's OWN `cakisma_kontrol` output already wrote
                 # this pair we do not repeat it — same number, two
@@ -565,15 +607,329 @@ def _cakisma_taramasi(doc, adlar, rapor: "Rapor",
         rapor.olcumler.append(
             f"overlap: {bakilan} pairs measured, none intersect "
             f"(touching is not a defect)")
+    if yalniz_temas:
+        rapor.olcumler.append(
+            f"overlap: {yalniz_temas} face-to-face pairs not measured — their "
+            f"exact boxes only meet in a plane, so they cannot intersect")
+
+# --------------------------------------------------------------------------
+# WHAT IS CHECKED — bodies, not their features
+# --------------------------------------------------------------------------
+#
+# MEASURED (heykel, 2026-12-16). Adding one feature in the middle of the
+# Tower body made the observer report ~70 "touched" objects: every feature
+# after it was recomputed. Each feature's Shape is the WHOLE body up to that
+# point, so the per-object loop ran isValid() on the same big solid over and
+# over, hit the 25-object and 1.5 s limits, and wrote 20 lines of
+# `Feature: solids=1 volume=... bbox=36x33x52` into the context. On another
+# step `TowerPrint` — the part actually being printed — was on the touched
+# list but the budget had already gone to its hidden inputs; it was never
+# checked, and the self-intersection in it came out one step later.
+#
+# Now: touched features are folded into their body and the body is checked
+# once. A feature still gets the cheap checks that only it can answer
+# (failed state, empty shape, pattern that did not multiply). Visible end
+# products go first, hidden raw material last.
+
+def _durum_hatali_mi(o) -> str:
+    """'' if fine; otherwise the reason FreeCAD gives for a failed feature."""
+    try:
+        durum = list(getattr(o, "State", []) or [])
+    except Exception:                                            # noqa: BLE001
+        return ""
+    if "Invalid" not in durum and "Error" not in durum:
+        return ""
+    neden = ""
+    try:
+        neden = str(o.getStatusString() or "")
+    except Exception:                                            # noqa: BLE001
+        pass
+    return neden or ",".join(durum)
+
+
+def _ozellik_kontrolu(o, rapor: "Rapor") -> None:
+    """Cheap checks for a feature inside a body. NEVER raises."""
+    ad = o.Name
+    neden = _durum_hatali_mi(o)
+    if neden:
+        rapor.bulgular.append(Bulgu(ad, "feature failed", neden))
+    try:
+        sekil = o.Shape
+        if sekil.isNull():
+            if _kati_beklenir_mi(o):
+                rapor.bulgular.append(Bulgu(ad, "empty shape",
+                                            "the object has no shape"))
+            return
+    except Exception:                                            # noqa: BLE001
+        return
+    _desen_kontrolu(o, sekil, rapor)
+
+
+def _hedefler(doc, adlar):
+    """(objects to check, touched features, {body name: [touched features]})."""
+    from . import kesif as _kesif
+    govdeler: dict[str, list] = {}
+    tekil = []
+    ozellikler = []
+    for a in adlar:
+        o = doc.getObject(a)
+        if o is None or _kesif._atlanir_mi(o):
+            continue
+        g = _kesif.govdesi(o)
+        if g is not None:
+            govdeler.setdefault(g.Name, []).append(o)
+            ozellikler.append(o)
+        elif getattr(o, "TypeId", "") == "PartDesign::Body":
+            govdeler.setdefault(o.Name, [])
+        else:
+            tekil.append(o)
+    hedef = [doc.getObject(n) for n in govdeler] + tekil
+    hedef = [o for o in hedef if o is not None]
+
+    def sira(o):
+        # End products first: visible and nobody's raw material.
+        return (bool(_kesif.tuketilmis_mi(o)),
+                not bool(getattr(o, "Visibility", True)))
+    hedef.sort(key=sira)                           # stable: keeps the order
+    return hedef, ozellikler, govdeler
+
+
+# --------------------------------------------------------------------------
+# MESH CHECK OF SOLIDS — what the slicer will see, at the step it breaks
+# --------------------------------------------------------------------------
+#
+# MEASURED (heykel, 2026-12-16). The stone-joint pocket left 0.0004 mm
+# slivers on the wings: the BRep stayed isValid() and closed, verification
+# said "no findings", and the open, non-manifold mesh only surfaced 15 blocks
+# later in print_check — 9 minutes and a 5-minute freeze to trace back. The
+# thickened clock numerals self-intersected; that too appeared one step
+# late, and undoing in order cost a redo of the next step.
+#
+# So every touched END PRODUCT that is a solid is meshed the way
+# print_check and the exporter mesh it (0.1 mm), and the result is
+# remembered. A defect is reported as a CHANGE — "broke in this step", with
+# what this step added to that body and where the first bad edge is — and
+# is not repeated on every later turn.
+
+AG_SAPMA = 0.1              # = baski.mesh_of, print_check, export
+AG_BUTCESI = 3.0            # seconds, separate from the per-object budget
+AG_AZAMI_YUZ = 20000        # beyond this tessellation can stall the panel
+_ag_hafiza: dict = {}       # (doc, name) -> (fingerprint, result)
+_AG_HAFIZA_SINIRI = 500
+
+
+def _parmak_izi(s) -> tuple:
+    """Cheap identity of a shape's geometry (same numbers = same shape).
+
+    Counts, box and a weighted sum of the vertex positions. Volume and area
+    were tried first and cost 1.1 s on the 2890-face tower print (measured);
+    any real edit moves, adds or removes a vertex, and this costs
+    milliseconds.
+    """
+    b = s.BoundBox
+    toplam = 0.0
+    for v in s.Vertexes:
+        p = v.Point
+        toplam += p.x + 1.7 * p.y + 2.9 * p.z
+    return (len(s.Faces), len(s.Edges), len(s.Vertexes), round(toplam, 4),
+            tuple(round(x, 5) for x in (b.XMin, b.YMin, b.ZMin,
+                                        b.XMax, b.YMax, b.ZMax)))
+
+
+def _nokta(p) -> str:
+    return f"({_sayi(round(p.x, 2))}, {_sayi(round(p.y, 2))}, {_sayi(round(p.z, 2))})"
+
+
+def _kenar_sayimi(m):
+    """(open edge count, first open point, non-manifold count, first point)."""
+    pts, yuzler = m.Topology
+    say: dict = {}
+    for f in yuzler:
+        for a, b in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0])):
+            k = (a, b) if a < b else (b, a)
+            say[k] = say.get(k, 0) + 1
+    acik = [k for k, v in say.items() if v == 1]
+    cok = [k for k, v in say.items() if v > 2]
+
+    def orta(k):
+        p, q = pts[k[0]], pts[k[1]]
+        return App.Vector((p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2)
+    return (len(acik), orta(acik[0]) if acik else None,
+            len(cok), orta(cok[0]) if cok else None)
+
+
+def _ag_olc(sekil, kati_sayisi: int) -> dict:
+    """Mesh the shape at AG_SAPMA and list its defects. Raises on failure."""
+    import MeshPart
+    m = MeshPart.meshFromShape(Shape=sekil, LinearDeflection=AG_SAPMA,
+                               AngularDeflection=0.4)
+    kusur: dict = {}
+    kapali = bool(m.isSolid())
+    cok_kenar = bool(m.hasNonManifolds())
+    if not kapali or cok_kenar:
+        n_acik, p_acik, n_cok, p_cok = _kenar_sayimi(m)
+        if not kapali:
+            kusur["not closed"] = (f"{n_acik} open edges"
+                                   + (f", first at {_nokta(p_acik)}"
+                                      if p_acik is not None else ""))
+        if cok_kenar:
+            kusur["non-manifold"] = (f"{n_cok} edges shared by 3+ faces"
+                                     + (f", first at {_nokta(p_cok)}"
+                                        if p_cok is not None else ""))
+    if m.hasSelfIntersections():
+        yer = ""
+        try:
+            kes = m.getSelfIntersections()
+            if kes:
+                yer = f", first at {_nokta(kes[0][2])}"
+            kusur["self-intersection"] = f"{len(kes)} crossing facet pairs{yer}"
+        except Exception:                                        # noqa: BLE001
+            kusur["self-intersection"] = "surfaces pass through each other"
+    try:
+        parca = int(m.countComponents())
+        if parca > max(1, kati_sayisi):
+            kusur["split"] = (f"{parca} separate mesh pieces from "
+                              f"{kati_sayisi} solid(s)")
+    except Exception:                                            # noqa: BLE001
+        pass
+    return {"kusur": kusur, "facet": int(m.CountFacets)}
+
+
+def _kusur_metni(kusur: dict) -> str:
+    return "; ".join(f"{k}: {v}" for k, v in kusur.items())
+
+
+def _onceki_hali_temiz_mi(govde, eklenen: set) -> "bool | None":
+    """Was the body's shape BEFORE this step's first new feature clean?
+
+    Used only when there is no remembered result (a document opened from a
+    file): one extra mesh decides whether the step broke it or it was
+    already broken. None = cannot tell.
+    """
+    try:
+        sira = list(govde.Group)
+        yeni = [o for o in sira if o.Name in eklenen]
+        if not yeni:
+            return None
+        onceki = getattr(yeni[0], "BaseFeature", None)
+        if onceki is None:
+            return True                      # the body started this step
+        s = onceki.Shape
+        if s.isNull() or not s.Solids:
+            return None
+        return not _ag_olc(s, len(s.Solids))["kusur"]
+    except Exception:                                            # noqa: BLE001
+        return None
+
+
+def _ag_kontrolu(doc, hedefler, govdeler: dict, eklenen: set,
+                 rapor: "Rapor", butce: float = AG_BUTCESI) -> None:
+    from . import kesif as _kesif
+    t0 = time.time()
+    temiz: list[str] = []
+    kosan = False
+    kalan = 0
+    for o in hedefler:
+        try:
+            if _mesh_al(o) is not None or _kesif.tuketilmis_mi(o):
+                continue                 # meshes have their own path
+            s = o.Shape
+            if s.isNull() or not s.Solids:
+                continue
+        except Exception:                                        # noqa: BLE001
+            continue
+        if time.time() - t0 > butce:
+            kalan += 1
+            continue
+        if len(s.Faces) > AG_AZAMI_YUZ:
+            rapor.atlanan.append(f"mesh check of {o.Name}: {len(s.Faces)} "
+                                 f"faces (limit {AG_AZAMI_YUZ})")
+            continue
+        anahtar = (getattr(doc, "Name", ""), o.Name)
+        try:
+            iz = _parmak_izi(s)
+        except Exception:                                        # noqa: BLE001
+            continue
+        onceki = _ag_hafiza.get(anahtar)
+        if onceki is not None and onceki[0] == iz:
+            sonuc = onceki[1]                  # same geometry: no new mesh
+            kosan = True
+            if sonuc["kusur"]:
+                rapor.olcumler.append(f"{o.Name}: mesh unchanged, still "
+                                      f"{', '.join(sonuc['kusur'])} "
+                                      f"(reported earlier)")
+            else:
+                temiz.append(o.Name)
+            continue
+        try:
+            sonuc = _ag_olc(s, len(s.Solids))
+        except Exception as e:                                   # noqa: BLE001
+            rapor.atlanan.append(f"mesh check of {o.Name}: {e}")
+            continue
+        kosan = True
+        if len(_ag_hafiza) >= _AG_HAFIZA_SINIRI:
+            _ag_hafiza.clear()
+        _ag_hafiza[anahtar] = (iz, sonuc)
+        kusur = sonuc["kusur"]
+        if not kusur:
+            if onceki is not None and onceki[1]["kusur"]:
+                rapor.olcumler.append(
+                    f"{o.Name}: mesh now clean (was: "
+                    f"{', '.join(onceki[1]['kusur'])})")
+            else:
+                temiz.append(o.Name)
+            continue
+
+        # --- a defect: say WHEN it appeared and WHAT this step did here ---
+        dokunulan = govdeler.get(o.Name, [])
+        yeni = [x.Name for x in dokunulan if x.Name in eklenen]
+        if onceki is not None:
+            onceden_temiz = not onceki[1]["kusur"]
+        elif yeni:
+            onceden_temiz = _onceki_hali_temiz_mi(o, eklenen)
+        else:
+            onceden_temiz = None
+        if onceden_temiz is False:
+            # It was broken before this step too; the model was told then
+            # (or the file came in like this). One line, not a new finding.
+            rapor.olcumler.append(f"{o.Name}: mesh still has defects — "
+                                  f"{_kusur_metni(kusur)}")
+            continue
+        if onceden_temiz:
+            zaman = "BROKE IN THIS STEP (it was clean before)"
+            if yeni:
+                zaman += f"; added to it this step: {', '.join(yeni[:6])}"
+            elif dokunulan:
+                zaman += (f"; changed in it this step: "
+                          f"{', '.join(x.Name for x in dokunulan[:6])}")
+        else:
+            zaman = "first check of this object"
+        rapor.bulgular.append(Bulgu(
+            o.Name, "mesh defect",
+            f"{_kusur_metni(kusur)} — in the {AG_SAPMA:g} mm mesh that "
+            f"print_check and export use; {zaman}. The exact BRep may still "
+            f"say isValid(); a slicer sees this mesh"))
+    if kalan:
+        rapor.atlanan.append(f"mesh check: {kalan} objects (time limit "
+                             f"{butce:g} s exceeded)")
+    if kosan:
+        rapor.kosan.append(f"mesh of solids at {AG_SAPMA:g} mm "
+                           f"(closed/self-intersection/non-manifold)")
+    if temiz:
+        rapor.olcumler.append(f"mesh ({AG_SAPMA:g} mm) clean: "
+                              + ", ".join(temiz[:8])
+                              + (" …" if len(temiz) > 8 else ""))
+
 
 def dogrula(doc, adlar, azami_nesne: int = AZAMI_NESNE,
-            sure_butcesi: float = SURE_BUTCESI) -> Rapor:
+            sure_butcesi: float = SURE_BUTCESI, eklenen=None) -> Rapor:
     """Deterministically checks the objects in `adlar`.
 
     `adlar` is usually the objects the code TOUCHED (added + changed).
     Looking only at added ones is not enough: "pad.Length = 20" ADDS no
     object but can break the model — in the old version no check ran in
-    that case.
+    that case. `eklenen` (the ADDED ones) lets a defect be traced to the
+    feature that brought it.
     """
     rapor = Rapor()
     if doc is None or not adlar:
@@ -584,43 +940,39 @@ def dogrula(doc, adlar, azami_nesne: int = AZAMI_NESNE,
                    "solid volume sign (per solid)", "closed shell",
                    "mesh: closed/self-intersection/manifold/components/volume",
                    "pattern really multiplied"]
-    # Self-intersection is not cheap on the BRep side — OCC needs a boolean
-    # test. On the MESH side it is built in and cheap (measured: 0.024 s at
-    # 12850 facets), so it runs there.
-    rapor.atlanan.append("self-intersection on SOLID (BRep) objects "
-                         "(expensive in OCC; runs on meshes)")
+    # Self-intersection on the exact BRep needs an OCC boolean test — not
+    # paid. The solids' 0.1 mm MESH is checked instead (_ag_kontrolu); that
+    # is the mesh the slicer gets.
+    rapor.atlanan.append("self-intersection on the exact BRep (expensive in "
+                         "OCC; the 0.1 mm mesh of each solid is checked)")
 
-    # GROUPS ARE DROPPED, and BEFORE the count limit. A group's `.Shape` is
-    # the compound of its children, so its measurement line is an exact copy
-    # of the child's (measured, synthetic document: "GROUP: solids=1
-    # volume=1000" next to "A: solids=1 volume=1000"), and it also eats a
-    # slot from the 25-object quota. Reason in _cakisma_taramasi's docstring.
-    from . import kesif as _kesif
-    sirali = []
-    for a in adlar:
-        o = doc.getObject(a)
-        if o is not None and _kesif._atlanir_mi(o):
-            continue
-        sirali.append(a)
+    hedefler, ozellikler, govdeler = _hedefler(doc, adlar)
+    for o in ozellikler:
+        _ozellik_kontrolu(o, rapor)
+
+    sirali = hedefler
     if len(sirali) > azami_nesne:
         rapor.atlanan.append(
             f"{len(sirali) - azami_nesne} objects (object limit {azami_nesne})")
         sirali = sirali[:azami_nesne]
 
     kalan_zamansiz = 0
-    for i, ad in enumerate(sirali):
+    for i, o in enumerate(sirali):
         if time.time() - t0 > sure_butcesi:
             kalan_zamansiz = len(sirali) - i
             break
-        o = doc.getObject(ad)
-        if o is None:
-            continue
         rapor.bakilan += 1
         _bir_nesne(o, rapor)
 
     if kalan_zamansiz:
         rapor.atlanan.append(
             f"{kalan_zamansiz} objects (time limit {sure_butcesi:g} s exceeded)")
+
+    try:
+        _ag_kontrolu(doc, sirali[:len(sirali) - kalan_zamansiz], govdeler,
+                     set(eklenen or ()), rapor)
+    except Exception as e:                                       # noqa: BLE001
+        log.uyari(f"mesh check failed: {e}")
 
     # OVERLAP SCAN. SEPARATE from the per-object checks because the question
     # is different: the others ask "is this object sound in itself", this
