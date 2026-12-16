@@ -491,9 +491,8 @@ class KediCADPanel(QtWidgets.QWidget):
             kutu.setItemData(i, tam + "\n" + ipucu, QtCore.Qt.ToolTipRole)
             if deger == simdiki:
                 kutu.setCurrentIndex(i)
-        kutu.setToolTip("Speed / reliability trade-off.\n"
-                        "Applies from the next message "
-                        "(context is kept).")
+        kutu.setToolTip("Opus and Sonnet use Claude. Sol and Astra use Codex.\n"
+                        "Switching providers starts a new chat.")
         # "Opus" becomes "Opus 5.5" after the first reply: let the box grow.
         kutu.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToContents)
         kutu.currentIndexChanged.connect(self._model_degisti)
@@ -510,8 +509,18 @@ class KediCADPanel(QtWidgets.QWidget):
                 kutu.setItemText(i, etiket)
 
     def _model_degisti(self, i: int) -> None:
+        onceki = config.codex_mi()
         config.modeli_ayarla(self.model_secici.itemData(i))
+        if onceki != config.codex_mi():
+            self._saglayici_degisti()
+            self.mesaj_ekle("sistem", f"New chat with {self.model_secici.currentText()}. "
+                            "Use History to resume an earlier chat.")
+            return
         self._ayar_uygula("Model", self.model_secici.currentText())
+
+    def _saglayici_degisti(self):
+        self.ctl.saglayici_degisti()
+        self.ctl.transport.tur_bitti.connect(self._model_surumunu_yaz)
 
     def _efor_secici(self) -> QtWidgets.QComboBox:
         """AMOUNT OF THINKING — the real source of latency.
@@ -521,8 +530,7 @@ class KediCADPanel(QtWidgets.QWidget):
         91-94% of output tokens are THINKING. So nine tenths of the expected
         wait is here.
 
-        The levels are Anthropic's own (--effort); measurements in
-        config.EFORLAR.
+        Both providers support the three levels in config.EFORLAR.
 
         Why a box SEPARATE FROM THE MODEL: two independent axes. "Think deep
         with Sonnet" and "take a quick look with Opus" are both meaningful
@@ -628,7 +636,7 @@ class KediCADPanel(QtWidgets.QWidget):
 
     def _karsilama(self) -> None:
         try:
-            s = locate.surum()
+            s = "Codex CLI" if config.codex_mi() else "Claude " + locate.surum()
         except Exception:
             s = "not found"
         # SHORT. There used to be seven lines here: subscription, document
@@ -638,7 +646,7 @@ class KediCADPanel(QtWidgets.QWidget):
         # the welcome was eating half of the chat's first screen.
         self.mesaj_ekle(
             "sistem",
-            f"KediCAD ready · {config.model()} · claude {s}\n"
+            f"KediCAD ready · {config.model()} · {s}\n"
             "Describe what you want — e.g. “make a 10 mm cube”.")
 
     # -- events ------------------------------------------------------------
@@ -900,8 +908,7 @@ class KediCADPanel(QtWidgets.QWidget):
         y = QtWidgets.QVBoxLayout(d)
         y.addWidget(QtWidgets.QLabel(
             "Pick a chat and press <b>Resume</b> to continue where it "
-            "left off.<br>The model selection stays as it is; the FreeCAD "
-            "document is not touched."))
+            "left off.<br>KediCAD switches to the original provider if needed."))
 
         liste = QtWidgets.QListWidget(d)
         liste.setAlternatingRowColors(True)
@@ -951,6 +958,18 @@ class KediCADPanel(QtWidgets.QWidget):
 
     def _sohbeti_surdur(self, kayit) -> None:
         """Loads the chosen log: refreshes the screen, then hands over to the controller."""
+        codex = "-codex-" in kayit.oturum
+        if codex != config.codex_mi():
+            if codex:
+                model = (kayit.model if kayit.model in config.CODEX_MODELLER
+                         else next(iter(config.CODEX_MODELLER)))
+            else:
+                model = "sonnet" if "sonnet" in kayit.model.lower() else "opus"
+            config.modeli_ayarla(model)
+            engel = self.model_secici.blockSignals(True)
+            self.model_secici.setCurrentIndex(self.model_secici.findData(model))
+            self.model_secici.blockSignals(engel)
+            self._saglayici_degisti()
         # We DO NOT CLEAR the screen: "New chat" does not clear it either,
         # and wiping the stream would also take away the code cards run so
         # far. A system line is enough as a separator.
@@ -1040,6 +1059,8 @@ class KediCADPanel(QtWidgets.QWidget):
                 self.mesaj_ekle("sistem", "cancelling…")
         self.btn_gonder.setEnabled(not calisiyor)
         self.btn_iptal.setEnabled(calisiyor)
+        for widget in (self.model_secici, self.yeni_dugmesi, self.kayit_dugmesi):
+            widget.setEnabled(durum == "bosta")
 
     def _calisma_sonucu(self, sonuc) -> None:
         # The code that ran may have cleared the redo stack (measured: an
