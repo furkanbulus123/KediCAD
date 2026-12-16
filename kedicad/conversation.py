@@ -17,6 +17,7 @@ from .execution import blocks
 from .execution.executor import CodeExecutor, kirp
 from .sohbet_log import SohbetGunlugu
 from .transport.transport import KaliciTransport, TurSonucu
+from .transport.codex import CodexTransport
 
 
 # The marker the model uses to ask for a visual. The contract says "END
@@ -129,7 +130,6 @@ class ConversationController(QtCore.QObject):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.transport = KaliciTransport(self)
         self.executor = CodeExecutor()
         self.gunluk = SohbetGunlugu()
 
@@ -160,6 +160,15 @@ class ConversationController(QtCore.QObject):
         self._repair_turns = 0
         self._last_error = ""
 
+        self._transport_kur()
+        self.gunluk.oturum_ac(self.transport.oturum)
+
+    def _transport_kur(self):
+        if config.codex_mi():
+            self.transport = CodexTransport(self)
+            self.transport.oturum_hazir.connect(self.gunluk.codex_oturumu)
+        else:
+            self.transport = KaliciTransport(self)
         self.transport.tur_bitti.connect(self._turn_done)
         self.transport.durum_degisti.connect(self.durum.emit)
         self.transport.metin_parcasi.connect(self._text_chunk)
@@ -169,7 +178,19 @@ class ConversationController(QtCore.QObject):
         self.transport.limit_bilgisi.connect(
             lambda text: self.mesaj.emit("sistem", text))
 
+    def saglayici_degisti(self):
+        self.transport.kapat()
+        self.transport.deleteLater()
+        self._transport_kur()
+        self.executor.namespace_temizle()
+        self._tk_total = self._turn_count = 0
+        self._visual_pending = self._visual_warning = self._visual_multi = False
+        self._visual_turns = self._undo_turns = self._repair_turns = 0
+        self._visual_closeup = []
+        self._last_added = []
+        self._last_error = ""
         self.gunluk.oturum_ac(self.transport.oturum)
+        self.bilgi_satiri.emit("", "")
 
     # -- public -----------------------------------------------------------
 
@@ -985,20 +1006,25 @@ class ConversationController(QtCore.QObject):
         # init and result fields were scanned), so the model's catalog value
         # is written as a constant — see config.BAGLAM_SINIRI. The used side
         # is a real measurement.
-        parts.append(f"{_short_num(turn.tk_baglam)}/{config.baglam_siniri_kisa()} context")
+        codex = turn.model in config.CODEX_MODELLER
+        limit = turn.ham.get("modelContextWindow") if codex else config.BAGLAM_SINIRI
+        if limit:
+            label = _short_num(limit) if codex else config.baglam_siniri_kisa()
+            parts.append(f"{_short_num(turn.tk_baglam)}/{label} context")
         # We don't write "0 code blocks": noise that carries no information,
         # the user was right to call it "what's that, delete it if it's
         # useless". It is meaningful when above zero.
         if block_count:
             parts.append(f"{block_count} code block" + ("s" if block_count > 1 else ""))
 
-        tooltip = [
+        tooltip = (["Codex CLI", f"Context: {turn.tk_baglam:,} tokens"] if codex else [
             "Runs through your Claude Code subscription "
             "(drawn from its monthly Agent SDK credit).",
             "",
             f"Context: {turn.tk_baglam:,} / {config.BAGLAM_SINIRI:,} tokens",
             "  (input + cache; output does not count)",
             "  Limit is the model's catalog value - the CLI does not report it.",
+        ]) + [
             "",
             "This turn:",
             f"  input            {turn.tk_girdi:>9,}",
