@@ -27,6 +27,15 @@ import hashlib
 from . import config
 
 SERVIS = "Anthropic, through the Claude Code CLI installed on this computer"
+CODEX_SERVIS = "OpenAI, through the Codex CLI installed on this computer"
+
+
+def _anahtar():
+    return "CodexConsent" if config.codex_mi() else "Consent"
+
+
+def _servis():
+    return CODEX_SERVIS if config.codex_mi() else SERVIS
 
 # EVERY kind of data that leaves the machine. Derived from the code, not from
 # memory: conversation.gonder (request + serializer.belge_metni), gorunum
@@ -52,48 +61,54 @@ GONDERILMEYENLER = (
 
 def imza() -> str:
     """Short hash of the exact service + data kinds the user agrees to."""
-    metin = SERVIS + "\n" + "\n".join(VERI_TURLERI)
+    metin = _servis() + "\n" + "\n".join(VERI_TURLERI)
     return hashlib.sha256(metin.encode("utf-8")).hexdigest()[:16]
 
 
 def verildi_mi() -> bool:
-    return config.metin("Consent") == imza()
+    return config.metin(_anahtar()) == imza()
 
 
 def ver() -> None:
-    config.yaz("Consent", imza())
+    config.yaz(_anahtar(), imza())
 
 
 def geri_al() -> None:
     config.yaz("Consent", "")
+    config.yaz("CodexConsent", "")
 
 
 def soru_metni() -> str:
     """The text of the consent dialog (plain text, also used in tests)."""
+    provider = "OpenAI" if config.codex_mi() else "Anthropic"
     satirlar = [
         "KediCAD sends your requests to an AI service so it can answer them.",
         "",
-        "Service: " + SERVIS + ".",
+        "Service: " + _servis() + ".",
         "",
         "What is sent:",
     ]
     satirlar += ["  • " + t for t in VERI_TURLERI]
-    satirlar += ["", "What is not sent:"]
-    satirlar += ["  • " + t for t in GONDERILMEYENLER]
+    if config.codex_mi():
+        satirlar += ["", "Codex uses your local CLI settings and saves chat history. "
+                     "KediCAD requests a read-only sandbox and disables shell and web search."]
+    else:
+        satirlar += ["", "What is not sent:"]
+        satirlar += ["  • " + t for t in GONDERILMEYENLER]
     satirlar += [
         "",
         "Code the assistant writes runs only when you press Run, with your "
         "full permissions. Documents can contain hidden instructions written "
         "by someone else, so read the code before you run it.",
         "",
-        "Anthropic's privacy policy applies to this data. You can withdraw "
+        f"{provider}'s privacy policy applies to this data. You can withdraw "
         "consent at any time from the KediCAD menu.",
         "",
-        "Allow KediCAD to send this data to Anthropic?",
+        f"Allow KediCAD to send this data to {provider}?",
     ]
     return "\n".join(satirlar)
 
 
 REDDEDILDI = ("Nothing was sent. KediCAD needs your consent before it can "
-              "send a request to Anthropic; it will ask again with your next "
+              "send a request to this provider. It will ask again with your next "
               "message.")
