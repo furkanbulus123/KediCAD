@@ -3,7 +3,7 @@
 FreeCAD settings are read/written with `App.ParamGet(...)` and persist in
 user.cfg; we do not invent a separate settings file. Keys:
 
-    Model            "opus" | "sonnet"              chosen in the panel, see MODELLER
+    Model            chosen in the panel, see MODELLER
     Efor             "low" | "medium" | "high"      amount of thinking, see EFORLAR
     Timeout          seconds — NOT total time, SILENCE time (see below)
     RunLimit         seconds the AI's code may run before it is stopped (0 = off)
@@ -61,6 +61,7 @@ VARSAYILAN = {
     # Signature of the data-sharing text the user agreed to (see izin.py).
     # Empty = not agreed: nothing is sent to the AI service.
     "Consent": "",
+    "CodexConsent": "",
 }
 
 
@@ -199,11 +200,14 @@ def yaz(anahtar: str, deger) -> None:
 # The value is an ALIAS: the CLI maps it to its newest model, so the version
 # is not written here - it would be wrong on an older or newer CLI. The panel
 # adds it once a reply says which model answered (see model_etiketi).
+CODEX_MODELLER = {"gpt-6.2-sol": "Sol", "gpt-6.3-astra": "Astra"}
 MODELLER = [
     ("opus", "Opus", "Opus (higher quality)",
      "Best for hard or many-part designs."),
     ("sonnet", "Sonnet", "Sonnet (medium quality)",
      "Lighter on your plan. Good for simple parts and small changes."),
+    *((key, name, key, "Uses your local Codex CLI session.")
+      for key, name in CODEX_MODELLER.items()),
 ]
 
 
@@ -293,6 +297,10 @@ def model() -> str:
 
 def modeli_ayarla(ad: str) -> None:
     yaz("Model", ad)
+
+
+def codex_mi() -> bool:
+    return model() in CODEX_MODELLER
 
 
 def efor() -> str:
