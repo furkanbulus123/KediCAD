@@ -34,6 +34,7 @@ class ClaudeProcess(QtCore.QObject):
 
     satir = QtCore.Signal(str)          # one complete stdout line (NDJSON)
     basladi = QtCore.Signal()
+    baslatilamadi = QtCore.Signal(str)
     bitti = QtCore.Signal(int, str)     # exit code, stderr tail
 
     def __init__(self, parent=None) -> None:
@@ -142,7 +143,8 @@ class ClaudeProcess(QtCore.QObject):
     def _surec_hatasi(self, hata) -> None:
         # FailedToStart is the most common error: wrong path or no exe
         if hata == QtCore.QProcess.FailedToStart:
-            log.hata("claude.exe failed to start (the path may be wrong)")
+            log.hata(self._proc.errorString())
+            self.baslatilamadi.emit(self._proc.errorString())
 
     def _surec_bitti(self, kod: int, _durum) -> None:
         # Remaining buffer: --output-format json output may lack a trailing
