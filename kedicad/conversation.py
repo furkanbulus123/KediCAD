@@ -64,6 +64,18 @@ _VISUAL_WARNING = ("Note: your reply contained GORSEL-KONTROL but not at "
 # to the user.
 _VISUAL_LIMIT = 2
 
+# Sent ONCE, with the first turn after Claude Code summarised the chat.
+# Measured (heykel, 2026-12-16): right after the summary the model re-planned
+# the tower joints the user had undone two minutes earlier, and three turns
+# went by before they agreed again. A general reminder does not trigger
+# (MANTIK 35.2); this names exactly what went wrong.
+_COMPACTION_NOTE = (
+    "<note>\nThe earlier part of this chat was summarised automatically to "
+    "free context, so details of earlier turns may be missing. Before you "
+    "redo, re-plan or re-propose anything from earlier, check undo_stack and "
+    "the object list below — do not bring back work the user undid. If you "
+    "are unsure what the user decided, ask in one short sentence.\n</note>")
+
 # THE VISUAL SYSTEM IS OFF FOR NOW (user's decision, 2026-08-28).
 #
 # THE CODE WAS NOT DELETED, IT WAS DEACTIVATED — it can be fixed and
@@ -159,6 +171,10 @@ class ConversationController(QtCore.QObject):
         self._undo_turns = 0
         self._repair_turns = 0
         self._last_error = ""
+        # What the model has already seen of the object list (see
+        # serializer.NesneHafizasi), and what the context did last turn.
+        self._nesne_hafizasi = serializer.NesneHafizasi()
+        self._context_reset()
 
         self._transport_kur()
         self.gunluk.oturum_ac(self.transport.oturum)
@@ -189,8 +205,16 @@ class ConversationController(QtCore.QObject):
         self._visual_closeup = []
         self._last_added = []
         self._last_error = ""
+        self._context_reset()
         self.gunluk.oturum_ac(self.transport.oturum)
         self.bilgi_satiri.emit("", "")
+
+    def _context_reset(self) -> None:
+        """A different conversation starts: nothing of it is in the model yet."""
+        self._nesne_hafizasi.sifirla()
+        self._prev_context = 0
+        self._compaction_note = False
+        self._context_warned = False
 
     # -- public -----------------------------------------------------------
 
@@ -234,10 +258,16 @@ class ConversationController(QtCore.QObject):
         self._streaming = False
         self._t0 = time.time()
         try:
-            context = serializer.belge_metni()
+            context = serializer.belge_metni(hafiza=self._nesne_hafizasi)
         except Exception as e:
             log.uyari(f"could not read the document context: {e}")
             context = "<document>unreadable</document>"
+            self._nesne_hafizasi.sifirla()
+        if self._compaction_note:
+            self._compaction_note = False
+            context = _COMPACTION_NOTE + "\n\n" + context
+            self.gunluk.sistem("COMPACTION NOTE sent with this turn "
+                               "(full object list)")
         if kullanici_mi:
             try:
                 refs = serializer.isaret_metni(metin)
@@ -258,6 +288,7 @@ class ConversationController(QtCore.QObject):
         self.executor.namespace_temizle()
         self._tk_total = 0
         self._turn_count = 0
+        self._context_reset()
         # New session = NEW FILE. The "1 session = 1 log" rule.
         self.gunluk.oturum_ac(self.transport.oturum)
         self.mesaj.emit("sistem", "New chat started — previous context forgotten.")
@@ -280,6 +311,9 @@ class ConversationController(QtCore.QObject):
         self.transport.oturumu_surdur(oturum)
         self._tk_total = 0
         self._turn_count = 0
+        # The old chat's lists describe the document as it WAS; the first
+        # turn sends a full one.
+        self._context_reset()
         try:
             self.gunluk.dosyaya_devam(oturum, dosya)
         except Exception as e:                                   # noqa: BLE001
@@ -651,10 +685,14 @@ class ConversationController(QtCore.QObject):
             self.mesaj.emit("sistem", result.aciklama or "Unknown error.")
             self.gunluk.sistem("ERROR: " + (result.aciklama or "unknown"))
             self.bilgi_satiri.emit("hata", result.aciklama or "")
+            # A failed or cancelled turn may never have reached the model:
+            # the next one carries the full object list.
+            self._nesne_hafizasi.sifirla()
             return
 
         self._turn_count += 1
         self._tk_total += result.tk_toplam
+        self._watch_context(result)
 
         plain, found = blocks.ayikla(result.metin)
 
@@ -990,6 +1028,55 @@ class ConversationController(QtCore.QObject):
                        f"</execution_result>")
         self.gonder(prompt, gorsel=data, kullanici_mi=False)
 
+    def _watch_context(self, result: TurSonucu) -> None:
+        """Makes compaction VISIBLE, and warns before it comes.
+
+        Two ways to know the chat was summarised: the CLI's own
+        `compact_boundary` event (transport.ozetleme), or — when that does
+        not arrive (Codex, an older CLI) — the context falling to less than
+        half in one turn. Nothing else makes it fall: a new or resumed chat
+        resets the counter first (_context_reset).
+        """
+        now = int(result.tk_baglam or 0)
+        prev = self._prev_context
+        compaction = result.ozetleme
+        if (compaction is None and prev >= 100_000
+                and 0 < now < prev * 0.5):
+            compaction = {"tetik": "inferred from context size",
+                          "once": prev, "sonra": now}
+        if now:
+            self._prev_context = now
+        if compaction:
+            before = compaction.get("once") or prev
+            after = compaction.get("sonra") or now
+            self.gunluk.sistem(
+                f"CONTEXT COMPACTED ({compaction.get('tetik', 'auto')}): "
+                f"{before} -> {after} tokens")
+            self.mesaj.emit(
+                "sistem",
+                f"Claude Code summarised this chat to free space "
+                f"({_short_num(before)} → {_short_num(after)} tokens). "
+                f"Details of earlier turns may be lost; if the AI forgets a "
+                f"decision, remind it — or start a new chat for the next big "
+                f"task.")
+            # The earlier lists were summarised away: the next turn sends
+            # the full one, with a note.
+            self._nesne_hafizasi.sifirla()
+            self._compaction_note = True
+            self._context_warned = True
+            return
+        if (not self._context_warned and not config.codex_mi()
+                and now >= config.BAGLAM_UYARI_ESIGI):
+            self._context_warned = True
+            self.gunluk.sistem(f"CONTEXT WARNING shown at {now} tokens")
+            self.mesaj.emit(
+                "sistem",
+                f"This chat is long ({_short_num(now)} tokens of context). At "
+                f"about {config.OZETLEME_NOKTASI // 1000}k Claude Code "
+                f"summarises it automatically and details of earlier turns "
+                f"can be lost. If a big task is still ahead, a new chat is "
+                f"safer — the document stays as it is.")
+
     def _status_line(self, turn: TurSonucu, block_count: int) -> tuple[str, str]:
         """Bottom status bar text + tooltip.
 
@@ -1024,6 +1111,9 @@ class ConversationController(QtCore.QObject):
             f"Context: {turn.tk_baglam:,} / {config.BAGLAM_SINIRI:,} tokens",
             "  (input + cache; output does not count)",
             "  Limit is the model's catalog value - the CLI does not report it.",
+            f"  Claude Code summarises the chat by itself at about "
+            f"{config.OZETLEME_NOKTASI // 1000}k (measured);",
+            "  details of earlier turns can be lost then.",
         ]) + [
             "",
             "This turn:",
