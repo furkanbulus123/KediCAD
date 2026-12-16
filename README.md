@@ -25,10 +25,10 @@ through each other. KediCAD checks with numbers instead:
 ## Install
 
 1. In FreeCAD 1.1, open **Tools → Addon manager**, search for **KediCAD** and install it.
-2. Install [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and run `claude` once to sign in. You need a Claude Pro or Max plan.
+2. Install and sign in to [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (Opus or Sonnet) or [Codex CLI](https://developers.openai.com/codex/cli/) (Sol or Astra).
 3. Restart FreeCAD and pick **KediCAD** from the workbench list.
 
-Then just ask:
+Pick a model and effort level in the panel, then ask for a change.
 
 > *"Add four M3 mounting holes, 5 mm from each corner."*
 
@@ -40,10 +40,9 @@ Want the cat in every workbench? Turn on **KediCAD → Show KediCAD button in ev
 
 ## Good to know
 
-- **Privacy:** your messages, a description of the open document, results of the code you run and some screenshots of the 3D view go to Anthropic. KediCAD asks you first, and collects nothing itself. [Full list](PRIVACY.md)
-- **Cost:** KediCAD is free. The AI uses your Claude plan. If `ANTHROPIC_API_KEY` is set, that key is billed instead.
+- KediCAD asks before sharing data with each provider. [See what gets sent](PRIVACY.md).
+- KediCAD is free. Your AI provider may charge for usage.
 - **Backups:** your document is copied before the first AI change. Find the copies in **KediCAD → Backups...**
-- **"claude command not found"?** Do step 2 again, then restart FreeCAD.
 
 ## Testers and contributors wanted
 
