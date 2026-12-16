@@ -49,7 +49,11 @@ def _sayi(x) -> str:
         # Turn -0.0 into zero: OCC produces it a lot on axes and
         # 'axis=(-0,-0,-1)' is both ugly and makes the reader pause over
         # "what does minus zero mean".
-        if v == 0:
+        # Round-off noise is zero too. Measured (heykel log, 2026-12-16):
+        # every Tower feature line read `@(132,-17,-5.59552e-14)` and a
+        # sketch `14x3.55271e-15x9 mm`. A millionth of a millimetre is no
+        # dimension; it only costs bytes and makes the model pause.
+        if v == 0 or abs(v) < 1e-6:
             v = 0.0
         return f"{v:.6g}"
     except Exception:
@@ -342,7 +346,7 @@ def _komsular(doc, secili: set[str]) -> set[str]:
 
 
 def _kirpma_notu(n: int) -> str:
-    return (f"  … {n} objects trimmed for budget "
+    return (f"  … {n} entries trimmed for budget "
             f"(selection and its neighbours kept)")
 
 
@@ -362,15 +366,253 @@ def _nesne_satiri(o) -> str:
     if m:
         girdi.append(m)
     try:
-        bagli = [x.Name for x in o.OutList]
+        bagli = [x.Name for x in o.OutList if not _orijin_iskeleti_mi(x)]
         if bagli:
-            girdi.append("<- " + ",".join(bagli[:4]))
+            girdi.append("<- " + ",".join(bagli[:4])
+                         + (f",… ({len(bagli)} inputs)" if len(bagli) > 4 else ""))
     except Exception:
         pass
+    o_metni = _orijin_metni(o)
+    if o_metni:
+        girdi.append(o_metni)
     return " ".join(girdi)
 
 
-def belge_metni(doc=None, butce: int = BUTCE) -> str:
+# --- bodies and origins ------------------------------------------------------
+#
+# WHY A BODY IS ONE ENTRY. Measured on the heykel log (2026-12-16): 80% of
+# every message before the auto-compaction was this object list (357K of
+# 448K characters). In the last list 84 lines were PartDesign features and
+# EVERY ONE of them carried the same thing — the bbox of the whole body up to
+# that feature (`ArmsCrown ... 36x33x52`, `ArmsBorder ... 36x33x52`, ...).
+# 36 more lines were origin axes and planes. And the budget trim, which
+# drops the oldest entries first, had dropped the BODY lines themselves: the
+# model saw 84 copies of a stale box and not the body's real size.
+#
+# So a body is now one entry: its real box, tip and origin planes on one
+# line, then its features IN ORDER with their type and their inputs (the
+# sketch of a Pad, the feature a sketch is attached to). Nothing the model
+# used is dropped: the names, types, order and links are all still there;
+# only the repeated box goes. A sketch keeps its own box — that one IS its
+# own geometry, not the body's.
+
+_ORIJIN_PARCALARI = ("App::Line", "App::Plane", "App::Point")
+
+
+def _orijin_iskeleti_mi(o) -> bool:
+    """An App::Origin or one of its axes/planes/point (auto-created scaffolding).
+
+    A user's own App::Plane that is NOT inside an origin is real work and
+    stays in the list.
+    """
+    tip = getattr(o, "TypeId", "") or ""
+    if tip == "App::Origin":
+        return True
+    if tip in _ORIJIN_PARCALARI:
+        try:
+            return any(getattr(x, "TypeId", "") == "App::Origin"
+                       for x in o.InList)
+        except Exception:
+            return False
+    return False
+
+
+def _orijin_metni(kap) -> str:
+    """'origin=Origin003[X_Axis001,...,YZ_Plane001]' for a Body / App::Part.
+
+    The axis and plane NAMES are what code needs to attach a sketch or a
+    revolution axis; they differ per body (XY_Plane, XY_Plane001, ...), so
+    they are written instead of being left to guesswork.
+    """
+    try:
+        org = getattr(kap, "Origin", None)
+        if org is None or getattr(org, "TypeId", "") != "App::Origin":
+            return ""
+        adlar = [f.Name for f in org.OriginFeatures
+                 if getattr(f, "TypeId", "") in ("App::Line", "App::Plane")]
+    except Exception:
+        return ""
+    return f"origin={org.Name}[{','.join(adlar)}]" if adlar else f"origin={org.Name}"
+
+
+def _govdesi(o):
+    """The PartDesign::Body this object is a feature of, or None."""
+    try:
+        ust = o.getParentGeoFeatureGroup()
+        if ust is not None and ust.TypeId == "PartDesign::Body" and ust is not o:
+            return ust
+    except Exception:
+        pass
+    return None
+
+
+def _ozellik_kisa(o) -> str:
+    """One feature as a short token: Name:Type'Label'(inputs) [box] INVALID."""
+    tip = (getattr(o, "TypeId", "") or "?").split("::")[-1]
+    if tip == "SketchObject":
+        tip = "Sketch"
+    s = f"{o.Name}:{tip}"
+    if o.Label and o.Label != o.Name:
+        s += f"{o.Label!r}"
+    # Inputs other than the chain predecessor (the order already says that)
+    # and origin scaffolding: the sketch of a Pad, the support of a sketch,
+    # the originals of a pattern, the base of a chamfer.
+    try:
+        taban = getattr(o, "BaseFeature", None)
+        girdi = [x.Name for x in o.OutList
+                 if x is not taban and not _orijin_iskeleti_mi(x)]
+        if girdi:
+            s += "(" + ",".join(girdi[:4]) + ("…" if len(girdi) > 4 else "") + ")"
+    except Exception:
+        pass
+    if tip == "Sketch":
+        k = _kutu(o)
+        if k:
+            s += f"[{k}]"
+    try:
+        durum = list(getattr(o, "State", []) or [])
+        if "Invalid" in durum or "Error" in durum:
+            s += " INVALID"
+    except Exception:
+        pass
+    return s
+
+
+def _satirla(ogeler: list[str], girinti: str, genislik: int = 110) -> list[str]:
+    """Comma-joined tokens wrapped into lines (readable in the log too)."""
+    satirlar, simdiki = [], ""
+    for i, oge in enumerate(ogeler):
+        parca = oge + ("," if i < len(ogeler) - 1 else "")
+        if simdiki and len(simdiki) + 1 + len(parca) > genislik:
+            satirlar.append(girinti + simdiki)
+            simdiki = parca
+        else:
+            simdiki = (simdiki + " " + parca) if simdiki else parca
+    if simdiki:
+        satirlar.append(girinti + simdiki)
+    return satirlar
+
+
+def _govde_metni(govde, ozellikler: list, kisa: int = 0) -> str:
+    """A body's entry. `kisa` > 0 lists only the last `kisa` features (budget)."""
+    bas = [f"  {govde.Name} (PartDesign::Body)"]
+    if govde.Label and govde.Label != govde.Name:
+        bas.append(f"label={govde.Label!r}")
+    k = _kutu(govde)
+    if k:
+        bas.append(k)
+    try:
+        if govde.Tip is not None:
+            bas.append(f"tip={govde.Tip.Name}")
+    except Exception:
+        pass
+    try:
+        if getattr(govde, "BaseFeature", None) is not None:
+            bas.append(f"base={govde.BaseFeature.Name}")
+    except Exception:
+        pass
+    o_metni = _orijin_metni(govde)
+    if o_metni:
+        bas.append(o_metni)
+    satirlar = [" ".join(bas)]
+    if ozellikler:
+        tokenler = [_ozellik_kisa(o) for o in ozellikler]
+        if kisa and len(tokenler) > kisa:
+            atlanan = len(tokenler) - kisa
+            baslik = (f"    {len(tokenler)} features, last {kisa} in order "
+                      f"({atlanan} earlier ones not listed for budget):")
+            tokenler = tokenler[-kisa:]
+        else:
+            baslik = f"    {len(tokenler)} features in order:"
+        satirlar.append(baslik)
+        satirlar.extend(_satirla(tokenler, "      "))
+    return "\n".join(satirlar)
+
+
+class _Kayit:
+    """One entry of the object list: a standalone object or a whole body."""
+
+    __slots__ = ("anahtar", "oncelik", "sira", "metin", "govde", "ozellikler")
+
+    def __init__(self, anahtar, oncelik, sira, metin, govde=None, ozellikler=None):
+        self.anahtar = anahtar
+        self.oncelik = oncelik
+        self.sira = sira
+        self.metin = metin
+        self.govde = govde
+        self.ozellikler = ozellikler or []
+
+
+# How many features a body keeps when its list must be shortened for budget.
+KISA_OZELLIK = 10
+
+
+def _kayitlar(doc, sirali, secili: set[str], yakin: set[str]) -> list[_Kayit]:
+    def oncelik(ad: str) -> int:
+        return 0 if ad in secili else (1 if ad in yakin else 2)
+
+    govdeler: dict[str, dict] = {}
+    duz: list[_Kayit] = []
+    for i, o in enumerate(sirali):
+        # Origin scaffolding is named on its container's line. A SELECTED
+        # origin plane still gets its own line: the user pointed at it.
+        if _orijin_iskeleti_mi(o) and o.Name not in secili:
+            continue
+        g = o if getattr(o, "TypeId", "") == "PartDesign::Body" else _govdesi(o)
+        if g is None:
+            duz.append(_Kayit(o.Name, oncelik(o.Name), i, _nesne_satiri(o)))
+            continue
+        kayit = govdeler.setdefault(g.Name, {"govde": g, "sira": i,
+                                              "oncelik": oncelik(g.Name)})
+        # The entry sits where its NEWEST member is: a body being worked on
+        # counts as new, and the trim drops the oldest first.
+        kayit["sira"] = max(kayit["sira"], i)
+        kayit["oncelik"] = min(kayit["oncelik"], oncelik(o.Name))
+
+    for ad, k in govdeler.items():
+        g = k["govde"]
+        try:
+            ozellikler = [x for x in (g.Group or []) if not _orijin_iskeleti_mi(x)]
+        except Exception:
+            ozellikler = []
+        duz.append(_Kayit(ad, k["oncelik"], k["sira"],
+                          _govde_metni(g, ozellikler), g, ozellikler))
+    duz.sort(key=lambda k: k.sira)
+    return duz
+
+
+class NesneHafizasi:
+    """What the model has already been shown of the object list in THIS chat.
+
+    WHY. The whole list went out on every turn. With the bodies collapsed it
+    is much shorter, but a step that touches one body still re-sent every
+    other body unchanged. Those copies are already in the model's context,
+    word for word; sending them again adds nothing it does not have.
+
+    So after a full list, a turn sends only the entries that CHANGED, names
+    what was removed and lists by name what is unchanged. It is lossless only
+    while the earlier list is really in the model's context, so a FULL list
+    goes out again:
+      * on the first turn and every TAM_ARALIK turns (a recent complete copy
+        near the end of the context),
+      * after the chat was compacted (the earlier list was summarised away),
+      * after a turn failed or was cancelled (it may never have arrived),
+      * when another document is open, or when the change list would not be
+        clearly shorter than the full one.
+    """
+
+    TAM_ARALIK = 8
+
+    def __init__(self) -> None:
+        self.sifirla()
+
+    def sifirla(self) -> None:
+        self.gorulen: dict[str, str] | None = None
+        self.belge: str | None = None
+        self.tur = 0
+
+
+def belge_metni(doc=None, butce: int = BUTCE, hafiza: NesneHafizasi | None = None) -> str:
     doc = doc or App.ActiveDocument
     if doc is None:
         return "<document>No document is open.</document>"
@@ -425,16 +667,8 @@ def belge_metni(doc=None, butce: int = BUTCE) -> str:
             pass
 
     yakin = _komsular(doc, secili) if secili else set()
-    # (priority, order, text) — priority 0 is the most valuable.
-    kayit = []
-    for i, o in enumerate(sirali):
-        if o.Name in secili:
-            oncelik = 0
-        elif o.Name in yakin:
-            oncelik = 1
-        else:
-            oncelik = 2
-        kayit.append([oncelik, i, _nesne_satiri(o)])
+    kayit = _kayitlar(doc, sirali, secili, yakin)
+    tum_anahtarlar = {k.anahtar for k in kayit}
 
     # Length is computed EXACTLY, not estimated: lines are joined with "\n",
     # so each line costs its own length + 1, except the closing line.
@@ -442,40 +676,92 @@ def belge_metni(doc=None, butce: int = BUTCE) -> str:
                      + len("<objects>") + 1
                      + len("</objects>") + 1
                      + len("</document>"))
-    toplam = sabit_uzunluk + sum(len(x[2]) + 1 for x in kayit)
+    toplam = sabit_uzunluk + sum(len(k.metin) + 1 for k in kayit)
 
-    # Trim order: lowest priority first, and within that group the OLDEST
-    # object. Start from the oldest because the end of the document is
+    # Trim, stage 1: a long body list is SHORTENED before anything is
+    # dropped — oldest, least relevant body first. Its line, box, tip and
+    # latest features stay; dropping the whole entry would lose the body.
+    if toplam > butce:
+        for k in sorted(kayit, key=lambda k: (-k.oncelik, k.sira)):
+            if toplam <= butce:
+                break
+            if k.govde is None or k.oncelik == 0 or len(k.ozellikler) <= KISA_OZELLIK:
+                continue
+            yeni = _govde_metni(k.govde, k.ozellikler, kisa=KISA_OZELLIK)
+            toplam -= len(k.metin) - len(yeni)
+            k.metin = yeni
+
+    # Trim, stage 2: lowest priority first, and within that group the OLDEST
+    # entry. Start from the oldest because the end of the document is
     # usually where work is happening (the tip in PartDesign, the last
-    # boolean in Part); the beginning holds origin planes and base sketches
-    # — their names are already in CLAUDE.md and need not be repeated.
-    atilacak = sorted(range(len(kayit)), key=lambda i: (-kayit[i][0], kayit[i][1]))
+    # boolean in Part).
     dusen = 0
-    for i in atilacak:
+    for k in sorted(kayit, key=lambda k: (-k.oncelik, k.sira)):
         if toplam <= butce:
             break
-        if kayit[i][0] == 0:
+        if k.oncelik == 0:
             break                      # a selected object is NEVER dropped
         if dusen == 0:
             # The trim note ITSELF eats budget too. The first measurement
             # forgot it and produced 1232 characters where 1200 was asked.
             toplam += _NOT_PAYI
-        toplam -= len(kayit[i][2]) + 1
-        kayit[i] = None
+        toplam -= len(k.metin) + 1
+        k.metin = None
         dusen += 1
+    kalan = [k for k in kayit if k.metin is not None]
 
-    p = bas + ["<objects>"]
-    p.extend(k[2] for k in kayit if k is not None)
-    if dusen:
-        p.append(_kirpma_notu(dusen))
-    p.append("</objects>")
-    p.append("</document>")
+    def _paketle(nesne_satirlari: list[str]) -> str:
+        p = bas + ["<objects>"] + nesne_satirlari
+        if dusen:
+            p.append(_kirpma_notu(dusen))
+        p.append("</objects>")
+        p.append("</document>")
+        return "\n".join(p)
 
-    metin = "\n".join(p)
+    metin = _paketle([k.metin for k in kalan])
     if len(metin) > butce:
         # Only reached if the SELECTION alone exceeds the budget — if it does
         # not fit even with the object list emptied. A crude cut, but the tag
         # is closed: a half-finished <document> confuses the model.
         kuyruk = "\n… (context trimmed)\n</document>"
         metin = metin[:max(0, butce - len(kuyruk))] + kuyruk
-    return metin
+
+    if hafiza is None:
+        return metin
+    gonderilen = {k.anahtar: k.metin for k in kalan}
+
+    def _tam() -> str:
+        hafiza.gorulen = dict(gonderilen)
+        hafiza.belge = doc.Name
+        hafiza.tur = 0
+        return metin
+
+    if (hafiza.gorulen is None or hafiza.belge != doc.Name
+            or hafiza.tur + 1 >= hafiza.TAM_ARALIK):
+        return _tam()
+
+    degisen = [k for k in kalan if hafiza.gorulen.get(k.anahtar) != k.metin]
+    silinen = [a for a in hafiza.gorulen if a not in tum_anahtarlar]
+    ayni = [k.anahtar for k in kalan if hafiza.gorulen.get(k.anahtar) == k.metin]
+
+    satirlar = ["  (changes only: entries below changed or are new since an "
+                "earlier turn; everything else is exactly as in the earlier list)"]
+    satirlar += [k.metin for k in degisen]
+    if silinen:
+        satirlar.append("  removed: " + ", ".join(silinen))
+    if ayni:
+        adlar = ", ".join(ayni[:80]) + (" …" if len(ayni) > 80 else "")
+        satirlar.append(f"  unchanged ({len(ayni)}): {adlar}")
+    fark = _paketle(satirlar)
+
+    # A change list that is not clearly shorter than the list itself only
+    # makes the model piece things together for nothing.
+    if len(fark) >= 0.6 * len(metin) or len(fark) > butce:
+        return _tam()
+
+    for k in degisen:
+        hafiza.gorulen[k.anahtar] = k.metin
+    for a in silinen:
+        hafiza.gorulen.pop(a, None)
+    hafiza.tur += 1
+    return fark
