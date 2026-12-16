@@ -159,6 +159,13 @@ class SohbetGunlugu:
 
     # -- entries -----------------------------------------------------------
 
+    def codex_oturumu(self, kimlik: str) -> None:
+        """Add the thread id assigned after the first message was logged."""
+        if self._oturum.endswith("-codex-") and kimlik.startswith(self._oturum):
+            self._baslik_satirini_degistir(f"session : {self._oturum}",
+                                           f"session : {kimlik}")
+            self._oturum = kimlik
+
     def kullanici(self, metin: str) -> None:
         self._blok("USER", metin)
 
