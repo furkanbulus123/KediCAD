@@ -108,8 +108,10 @@ kontrol("baskiya hazir EVET", any("print-ready = YES" in o
                                   for o in r.olcumler), r.olcumler)
 kontrol("mesh kontrolu KOSAN listesinde",
         any("mesh" in k for k in r.kosan), r.kosan)
-kontrol("kendiyle kesisme artik KATI icin atlaniyor (mesh'te kosuyor)",
-        any("SOLID" in a for a in r.atlanan), r.atlanan)
+# 2026-12-16: katilarin 0.1 mm AGI artik kontrol ediliyor; atlanan yalniz
+# kesin BRep uzerindeki kendiyle kesisme (MANTIK 58.1).
+kontrol("kendiyle kesisme kesin BRep icin atlaniyor (agda kosuyor)",
+        any("exact BRep" in a for a in r.atlanan), r.atlanan)
 
 hazir, engeller, olcumler = dg.baskiya_hazir_mesh(iyi.Mesh)
 kontrol("baskiya_hazir_mesh: hazir", hazir, engeller)
