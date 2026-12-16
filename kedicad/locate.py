@@ -124,6 +124,24 @@ _MESAJ = (
 )
 
 
+def codex_exe() -> Path:
+    # Skip npm command wrappers when launching QProcess.
+    yol = shutil.which("codex.exe" if os.name == "nt" else "codex")
+    if yol:
+        return Path(yol)
+    kokler = [Path(os.environ.get("APPDATA", Path.home())) / "npm"]
+    cmd = shutil.which("codex.cmd")
+    if cmd:
+        kokler.insert(0, Path(cmd).parent)
+    for kok in kokler:
+        paket = kok / "node_modules" / "@openai" / "codex"
+        for alt in (paket / "node_modules" / "@openai", paket.parent):
+            for exe in alt.glob("codex-win32-*/vendor/*/bin/codex.exe"):
+                if exe.is_file():
+                    return exe
+    raise BulunamadiHatasi("Codex CLI not found. Check your installation and PATH.")
+
+
 def surum() -> str:
     """Version text to show the user; an explanation if not found."""
     try:
