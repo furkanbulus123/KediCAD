@@ -19,8 +19,11 @@ user.cfg; we do not invent a separate settings file. Keys:
 REMOVED — `AutoRun`. Its description was "run without confirmation if the
 guard is clean", and the GUARD IT RELIED ON WAS NEVER WRITTEN. So turning
 it on would have run code with no check at all. It left the reader with a
-sense of safety that did not exist; if the guard is ever written, the
-setting comes back.
+sense of safety that did not exist.
+
+The panel's Full-auto button (2026-12-22, the user's request) does run code
+without confirmation, and there is STILL no guard: its tooltip says so. It is
+deliberately not a setting here, so every FreeCAD start begins with it off.
 """
 
 from __future__ import annotations
