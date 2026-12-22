@@ -26,7 +26,6 @@ setting comes back.
 from __future__ import annotations
 
 import os
-import re
 from pathlib import Path
 
 YOL = "User parameter:BaseApp/Preferences/Mod/KediCAD"
@@ -198,8 +197,9 @@ def yaz(anahtar: str, deger) -> None:
 # it. The full label is not lost — it is the tooltip's first line.
 #
 # The value is an ALIAS: the CLI maps it to its newest model, so the version
-# is not written here - it would be wrong on an older or newer CLI. The panel
-# adds it once a reply says which model answered (see model_etiketi).
+# is not written here - it would be wrong on an older or newer CLI. The box
+# says just "Opus" (the user's choice, 2026-12-22); the version that actually
+# answered is in the chat log.
 CODEX_MODELLER = {"gpt-6.2-sol": "Sol", "gpt-6.3-astra": "Astra"}
 MODELLER = [
     ("opus", "Opus", "Opus (higher quality)",
@@ -209,15 +209,6 @@ MODELLER = [
     *((key, name, key, "Uses your local Codex CLI session.")
       for key, name in CODEX_MODELLER.items()),
 ]
-
-
-def model_etiketi(deger: str, model_kimligi: str) -> str:
-    """"opus", "claude-opus-5-5" -> "Opus 5.5". Empty if they do not match."""
-    e = re.match(r"claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)", model_kimligi or "")
-    if not e or e.group(1) != deger:
-        return ""
-    surum = e.group(2) + ("." + e.group(3) if e.group(3) else "")
-    return f"{deger.capitalize()} {surum}"
 
 
 # AMOUNT OF THINKING — the real source of latency. Measured (22 turns of two
