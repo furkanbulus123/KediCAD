@@ -256,14 +256,21 @@ class CodeCard(QtWidgets.QFrame):
             if c != QtWidgets.QMessageBox.Yes:
                 return
 
+        self.basladi()
+        self.calistir_istendi.emit(self.blok)
+
+    # -- from outside ------------------------------------------------------
+
+    def basladi(self) -> None:
+        """Shows "running…" right before the run (Run, or full-auto)."""
         # The user may have edited the code by hand — what is on screen runs.
         self.blok.kod = self.kod.toPlainText()
         self.btn_calistir.setEnabled(False)
         self.durum.setText("running…")
-        QtWidgets.QApplication.processEvents()
-        self.calistir_istendi.emit(self.blok)
-
-    # -- from outside ------------------------------------------------------
+        # Only painting: a click handled here (New chat, for example) would
+        # change the chat under a run that has already started.
+        QtWidgets.QApplication.processEvents(
+            QtCore.QEventLoop.ExcludeUserInputEvents)
 
     def sonucu_goster(self, sonuc) -> None:
         self.btn_calistir.setEnabled(True)
