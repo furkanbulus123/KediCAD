@@ -472,6 +472,18 @@ def yedek_dizini() -> Path:
     return d
 
 
+def codex_dizini() -> Path:
+    """KediCAD's own Codex folder (CODEX_HOME): sign-in and chat history.
+
+    Separate from ~/.codex so that the user's personal Codex setup stays out
+    of KediCAD's chats, see transport/codex.py.
+    """
+    test = os.environ.get("KEDICAD_LOG_DIR", "").strip()
+    d = (Path(test) if test else veri_dizini()) / "codex"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def log_dizini() -> Path:
     """Root of the chat logs, unless KEDICAD_LOG_DIR overrides it (tests)."""
     return veri_dizini() / "LOG"
