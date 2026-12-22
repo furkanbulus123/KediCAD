@@ -308,22 +308,14 @@ else:
     kontrol("Anthropic'in seviyeleri: low, medium, high",
             _degerler == ["low", "medium", "high"], _degerler)
 
-    # Kutu "Opus" diye baslar, ilk yanitta gercek surum yazilir.
-    from types import SimpleNamespace as _NS
-    from kedicad import config as _kc
-    kontrol("surum: opus-5-5 -> Opus 5.5",
-            _kc.model_etiketi("opus", "claude-opus-5-5") == "Opus 5.5")
-    kontrol("tarihli kimlik surumu bozmuyor",
-            _kc.model_etiketi("sonnet", "claude-sonnet-5-20260101") == "Sonnet 5",
-            _kc.model_etiketi("sonnet", "claude-sonnet-5-20260101"))
-    kontrol("baska aile / bos kimlik etiketi degistirmez",
-            _kc.model_etiketi("opus", "claude-sonnet-5-5") == ""
-            and _kc.model_etiketi("opus", "") == "")
-    panel._model_surumunu_yaz(_NS(model="claude-opus-5-5"))
-    panel._model_surumunu_yaz(_NS(model="claude-sonnet-5-5"))
-    kontrol("yanittan sonra kutu surumu gosteriyor",
+    # Kullanici: "opus 5.5 yaziyor, yazmasin, sadece opus yazsin".
+    from kedicad.transport.transport import TurSonucu as _TS
+    panel.ctl.transport.tur_bitti.emit(_TS(metin="tamam",
+                                           model="claude-opus-5-5"))
+    kontrol("yanittan sonra da kutuda SURUM yok",
             [panel.model_secici.itemText(i) for i in range(2)]
-            == ["Opus 5.5", "Sonnet 5.5"])
+            == ["Opus", "Sonnet"],
+            [panel.model_secici.itemText(i) for i in range(2)])
 
     bolum("@ Selection dugmesi — secim mesaja yaziliyor")
     from kedicad.context import serializer as _sz
