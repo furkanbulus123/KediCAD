@@ -100,9 +100,11 @@ def soru_metni() -> str:
                      "the sign-in page in your browser, once."]
     satirlar += [
         "",
-        "Code the assistant writes runs only when you press Run, with your "
-        "full permissions. Documents can contain hidden instructions written "
-        "by someone else, so read the code before you run it.",
+        "Code the assistant writes runs only when you press Run, or by itself "
+        "while you have Full-auto turned on, with your full permissions. "
+        "Documents can contain hidden instructions written by someone else, "
+        "so read the code before you run it and do not use Full-auto on "
+        "documents you do not trust.",
         "",
         f"{provider}'s privacy policy applies to this data. You can withdraw "
         "consent at any time from the KediCAD menu.",
