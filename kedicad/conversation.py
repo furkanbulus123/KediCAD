@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import time
 
-from PySide import QtCore
+from PySide import QtCore, QtGui
 
 from . import config, gorunum, log
 from .context import serializer
@@ -183,6 +183,7 @@ class ConversationController(QtCore.QObject):
         if config.codex_mi():
             self.transport = CodexTransport(self)
             self.transport.oturum_hazir.connect(self.gunluk.codex_oturumu)
+            self.transport.giris_gerekli.connect(self._codex_sign_in)
         else:
             self.transport = KaliciTransport(self)
         self.transport.tur_bitti.connect(self._turn_done)
@@ -193,6 +194,19 @@ class ConversationController(QtCore.QObject):
         self.transport.asama.connect(self.asama.emit)
         self.transport.limit_bilgisi.connect(
             lambda text: self.mesaj.emit("sistem", text))
+
+    def _codex_sign_in(self, url: str) -> None:
+        """Opens Codex's sign-in page. The address is not logged."""
+        opened = url.startswith("https://") and \
+            QtGui.QDesktopServices.openUrl(QtCore.QUrl(url))
+        self.gunluk.sistem("CODEX SIGN-IN page "
+                           + ("opened" if opened else "could not be opened"))
+        self.mesaj.emit("sistem", (
+            "Codex needs you to sign in once for KediCAD. Finish it on the "
+            "page that just opened in your browser; your message is sent "
+            "right after." if opened else
+            "Codex needs you to sign in once for KediCAD. Open this address "
+            f"in your browser; your message is sent right after:\n{url}"))
 
     def saglayici_degisti(self):
         self.transport.kapat()
