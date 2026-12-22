@@ -38,12 +38,14 @@ def _servis():
     return CODEX_SERVIS if config.codex_mi() else SERVIS
 
 # EVERY kind of data that leaves the machine. Derived from the code, not from
-# memory: conversation.gonder (request + serializer.belge_metni), gorunum
+# memory: conversation.gonder (request + attachments + belge_metni), gorunum
 # (screenshots) and the automatic turn after a run (output, errors,
 # verification). If a new kind is sent, it MUST be added here — that also
 # changes the signature and asks the user again.
 VERI_TURLERI = (
     "your messages to the assistant",
+    "images and text files you attach to a message, including files whose "
+    "path you write in it (shown above the message box before sending)",
     "a text description of the open document: its name and file path, "
     "object names, labels and types, sizes, positions and selected objects",
     "screenshots of the 3D view, when the assistant checks its work visually",
@@ -54,7 +56,7 @@ VERI_TURLERI = (
 
 # What is NOT sent — said plainly, because it is the user's next question.
 GONDERILMEYENLER = (
-    "files on your disk (the assistant has no file access)",
+    "any other file on your disk (the assistant has no file access)",
     "anything while the panel is closed or before you agree",
 )
 
