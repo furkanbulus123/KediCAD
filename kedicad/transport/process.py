@@ -43,6 +43,7 @@ class ClaudeProcess(QtCore.QObject):
         self._okuyucu = ArtimliSatirOkuyucu()
         self._stderr = b""
         self._kasitli_oldurme = False
+        self.ek_ortam: dict[str, str] = {}   # extra environment variables
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -118,6 +119,8 @@ class ClaudeProcess(QtCore.QObject):
         # --append-system-prompt-file, see transport._argv.
         o.insert("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1")
         o.insert("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
+        for k, d in self.ek_ortam.items():
+            o.insert(k, d)
         return o
 
     def _stdout_geldi(self) -> None:
