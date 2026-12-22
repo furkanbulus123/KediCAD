@@ -89,12 +89,13 @@ def soru_metni() -> str:
         "What is sent:",
     ]
     satirlar += ["  • " + t for t in VERI_TURLERI]
+    satirlar += ["", "What is not sent:"]
+    satirlar += ["  • " + t for t in GONDERILMEYENLER]
     if config.codex_mi():
-        satirlar += ["", "Codex uses your local CLI settings and saves chat history. "
-                     "KediCAD requests a read-only sandbox and disables shell and web search."]
-    else:
-        satirlar += ["", "What is not sent:"]
-        satirlar += ["  • " + t for t in GONDERILMEYENLER]
+        satirlar += ["  • your personal Codex instructions and settings",
+                     "",
+                     "KediCAD has its own Codex sign-in. The first message opens "
+                     "the sign-in page in your browser, once."]
     satirlar += [
         "",
         "Code the assistant writes runs only when you press Run, with your "
