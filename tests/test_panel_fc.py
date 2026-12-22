@@ -976,6 +976,26 @@ except Exception as e:                                           # noqa: BLE001
     except Exception:
         pass
     atla("tema stil sayfasi", str(e)[:150])
+# ------------------------------------------------------- Codex giris bekleme
+bolum("Codex girisi beklenirken 'istek cok buyuk' denmiyor")
+try:
+    _p8 = _dock.KediCADPanel()
+    _p8._ilerlemeyi_baslat()
+    _p8._t0 -= 200
+    _p8._asama_ad = _p8._ASAMA_ADI["dusunuyor"]
+    _p8._ilerlemeyi_yaz()
+    kontrol("ON KABUL: 200 sn dusununce ogut cikiyor",
+            "too big" in _p8._ilerleme.text(), _p8._ilerleme.text())
+    _p8._asama_ad = _p8._ASAMA_ADI["giris"]
+    _p8._ilerlemeyi_yaz()
+    kontrol("giris beklerken cikmiyor",
+            "sign in" in _p8._ilerleme.text()
+            and "too big" not in _p8._ilerleme.text(), _p8._ilerleme.text())
+    _p8._ilerlemeyi_durdur()
+    _p8.close()
+except Exception as e:                                           # noqa: BLE001
+    kontrol("codex giris bekleme", False, str(e)[:200])
+
 _yaz("")
 _yaz("=" * 70)
 _yaz("GECTI %d   BASARISIZ %d   ATLANDI %d" % (gecti, basarisiz, atlandi))
