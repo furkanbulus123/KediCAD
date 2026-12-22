@@ -5,6 +5,9 @@ Sol and Astra use OpenAI through Codex CLI. FreeCAD asks for consent separately
 before sending the first request to each provider. Requests can include
 
 - your messages,
+- images and text files you attach to a message, including files whose path you
+  write in it (the panel shows them above the message box before you send; photo
+  metadata such as location is removed),
 - a text description of the open document (its name and file path, object
   names, labels, types, sizes, positions and the selection),
 - screenshots of the 3D view when it does a visual check,
