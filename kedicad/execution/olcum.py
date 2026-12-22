@@ -433,13 +433,13 @@ def kesit_capi(nesne=None, z=None, band=None, yaz: bool = True) -> dict:
     nesne = _hedef(nesne)
     if nesne is None:
         if yaz:
-            print("kesit_capi: object not found")
+            print("section_diameter: object not found")
         return {}
 
     kutu = _kutu(nesne)
     if kutu is None:
         if yaz:
-            print(f"kesit_capi: {getattr(nesne, 'Name', '?')} cannot be measured "
+            print(f"section_diameter: {getattr(nesne, 'Name', '?')} cannot be measured "
                   f"(neither mesh nor solid)")
         return {}
 
@@ -452,7 +452,7 @@ def kesit_capi(nesne=None, z=None, band=None, yaz: bool = True) -> dict:
     ad = getattr(nesne, "Name", "?")
     if len(noktalar) < 8:
         if yaz:
-            print(f"kesit_capi: no section found in the z={_sayi(z)} plane "
+            print(f"section_diameter: no section found in the z={_sayi(z)} plane "
                   f"({len(noktalar)} points). The object is not at this "
                   f"height, or z is outside {_sayi(kutu.ZMin)}..{_sayi(kutu.ZMax)}.")
         return {}
@@ -594,7 +594,7 @@ def duvar_kalinligi(nesne=None, z=None, yaz: bool = True) -> dict:
 
     if not olcumler:
         if yaz:
-            print(f"duvar_kalinligi: no wall found at height z={_sayi(z)} "
+            print(f"wall_thickness: no wall found at height z={_sayi(z)} "
                   f"(the body may be solid inside)")
         return {}
 
@@ -1233,7 +1233,7 @@ def cakisma_kontrol(*nesneler, odak=None, sure_butcesi: float = 2.0,
         adaylar = [odak] + adaylar
 
     if len(adaylar) < 2:
-        satir = ("cakisma_kontrol: needs at least two objects "
+        satir = ("check_overlap: needs at least two objects "
                  "(could not find two measurable parts in the document)")
         if yaz:
             print(satir)
