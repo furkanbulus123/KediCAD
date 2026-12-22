@@ -1332,13 +1332,16 @@ def cakisma_kontrol(*nesneler, odak=None, sure_butcesi: float = 2.0,
 #   removeSplitter / Part::Refine ......  0 times (mentioned in the model's
 #                                         words, never called in its code)
 
-def _saglik_kati(s) -> tuple:
-    """(defects, info) for a Part shape."""
+def _saglik_kati(s, nesne=None) -> tuple:
+    """(defects, info) for a Part shape. `nesne`: the object it came from."""
     kusur: list[str] = []
     bilgi: list[str] = []
 
     try:
-        if not s.isValid():
+        # isValid() takes 4.6-6.4 s on a 2800-face part; with the object known
+        # it is not asked again while the geometry stays the same.
+        from . import dogrulama as _dg
+        if not (s.isValid() if nesne is None else _dg._gecerli_mi(nesne, s)):
             kusur.append("isValid=False — does not pass OCC validation")
     except Exception:
         pass
@@ -1430,7 +1433,7 @@ def _saglik_mesh(m) -> tuple:
 def saglik(*nesneler, yaz: bool = True) -> dict:
     """Is the shape/mesh SOUND — catches broken booleans and unprintable meshes.
 
-        saglik()          # every relevant object in the document
+        saglik()          # every part in the document
         saglik(a, b)      # only these
 
     Solids and meshes go through DIFFERENT tests (see _saglik_kati /
@@ -1440,15 +1443,25 @@ def saglik(*nesneler, yaz: bool = True) -> dict:
     is not a defect, it is information; "no solid" is a defect. Nothing that
     comes out broken is rounded off: a test that cannot be measured is
     SKIPPED silently, never made up.
+
+    WITHOUT ARGUMENTS a body is tested once, not once per feature: MEASURED on
+    the heykel model, 175 of 191 objects were features and the sweep took
+    85 s. A feature is only asked whether FreeCAD could compute it. Hidden raw
+    material is still tested, after the parts.
     """
     import time
 
+    from . import dogrulama as _dg
     from . import kesif as _kesif
 
+    t0 = time.time()
+    ozellikler: list = []
     adaylar = [n for n in nesneler if n is not None]
     if not adaylar:
         doc = App.ActiveDocument
-        adaylar = _kesif.ilgili_nesneler(doc) if doc is not None else []
+        if doc is not None:
+            urun, ozellikler, ham = _kesif.ayir(doc)
+            adaylar = urun + ham
 
     if not adaylar:
         satir = "saglik: no objects to check"
@@ -1456,7 +1469,6 @@ def saglik(*nesneler, yaz: bool = True) -> dict:
             print(satir)
         return {"nesneler": [], "kusurlu": [], "satir": satir}
 
-    t0 = time.time()
     kayitlar: list[dict] = []
     for o in adaylar:
         ad = getattr(o, "Name", "?")
@@ -1468,7 +1480,7 @@ def saglik(*nesneler, yaz: bool = True) -> dict:
             s = _sekil_al(o)
             if s is None:
                 continue
-            kusur, bilgi = _saglik_kati(s)
+            kusur, bilgi = _saglik_kati(s, o)
             tur = "solid"
         # We SAY it is raw material but we do not drop it: a broken cut base
         # is the broken result itself.
@@ -1478,6 +1490,13 @@ def saglik(*nesneler, yaz: bool = True) -> dict:
             hammadde = False
         kayitlar.append({"ad": ad, "tur": tur, "kusurlar": kusur,
                          "bilgiler": bilgi, "hammadde": hammadde})
+
+    for o in ozellikler:
+        neden = _dg._durum_hatali_mi(o)
+        if neden:
+            kayitlar.append({"ad": o.Name, "tur": "feature",
+                             "kusurlar": [f"feature failed — {neden}"],
+                             "bilgiler": [], "hammadde": False})
 
     kusurlu = [k for k in kayitlar if k["kusurlar"]]
     temiz = [k for k in kayitlar if not k["kusurlar"]]
@@ -1505,6 +1524,10 @@ def saglik(*nesneler, yaz: bool = True) -> dict:
         if len(temiz) > 8:
             adlar += f", +{len(temiz) - 8}"
         satirlar.append(f"  clean: {adlar}")
+    if ozellikler:
+        satirlar.append(f"  {len(ozellikler)} features and sketches inside "
+                        f"bodies: only checked for a failed state (the body "
+                        f"stands for them)")
 
     sonuc = {"nesneler": kayitlar, "kusurlu": kusurlu, "sure_sn": sure,
              "satir": "\n".join(satirlar)}
