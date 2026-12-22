@@ -593,7 +593,7 @@ def _cakisma_taramasi(doc, adlar, rapor: "Rapor",
             f"{len(kalan)} more pairs", "intersects",
             "the heaviest are above (sorted by engulfment ratio); "
             "the largest of the rest is %s x %s, common volume %s mm3 — "
-            "use cakisma_kontrol() for all of them"
+            "use check_overlap() for all of them"
             % (kalan[0]["a"], kalan[0]["b"],
                olcum._sayi(kalan[0].get("hacim", 0.0)))))
     # HONESTY: what is suppressed does not stay SILENT. The model should look
@@ -602,7 +602,7 @@ def _cakisma_taramasi(doc, adlar, rapor: "Rapor",
     if zaten_yazili:
         rapor.olcumler.append(
             f"overlap: {zaten_yazili} intersection(s) already written in the "
-            f"block's own cakisma_kontrol output — not repeated here")
+            f"block's own check_overlap output — not repeated here")
     if bakilan and not gecisler and not zaten_yazili:
         rapor.olcumler.append(
             f"overlap: {bakilan} pairs measured, none intersect "
