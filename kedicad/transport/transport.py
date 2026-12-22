@@ -82,6 +82,11 @@ from .process import ClaudeProcess
 # Output contract. The LONG guide lives in workspace/CLAUDE.md (the CLI loads
 # it from cwd by itself and it goes into the cache); only the format rule
 # that must never be missed is here.
+def resim_turu(veri: bytes) -> str:
+    """Views are PNG; an attached photo is a JPEG (see ekler.goruntuden)."""
+    return "image/jpeg" if veri[:2] == b"\xff\xd8" else "image/png"
+
+
 SISTEM_SOZLESMESI = (
     "You are embedded in FreeCAD as the KediCAD assistant. "
     "When the user asks for a geometry change, reply with a short sentence of "
@@ -525,7 +530,7 @@ SISTEM_SOZLESMESI = (
     "The host runs the code and sends the numbers back, so all of this is "
     "still ONE step. "
     " "
-    "YOU CANNOT SEE THE 3D VIEW. There is no picture, ever. Everything you "
+    "YOU CANNOT SEE THE 3D VIEW. There is no picture of it, ever. Everything you "
     "know about this model comes from numbers you printed. So a region you "
     "have not measured is a region you do not know: measured, a model read "
     "cross-sections for 124 s, decided a gap was 'the belly', and built "
@@ -1015,7 +1020,7 @@ class KaliciTransport(ClaudeTransport):
 
     def tur_gonder(self, istem: str,
                    gorsel: "bytes | list[bytes] | None" = None) -> None:
-        """If `gorsel` is given, the PNG bytes are added as a base64 `image` block.
+        """If `gorsel` is given, the image is added as a base64 `image` block.
 
         If a list is given, each frame becomes a separate `image` block —
         that is how the multi-angle visual check is sent, no need to merge
@@ -1076,7 +1081,7 @@ class KaliciTransport(ClaudeTransport):
             for kare in kareler:
                 icerik.append({
                     "type": "image",
-                    "source": {"type": "base64", "media_type": "image/png",
+                    "source": {"type": "base64", "media_type": resim_turu(kare),
                                "data": base64.b64encode(kare).decode("ascii")},
                 })
             icerik.append({"type": "text", "text": istem})
