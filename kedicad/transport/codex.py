@@ -1,4 +1,17 @@
-"""Codex app-server v2 over stdio."""
+"""Codex app-server v2 over stdio.
+
+NOTHING OF THE USER'S OWN CODEX SETUP COMES IN, the same rule as for Claude
+(transport._argv). MEASURED with Codex CLI 0.177.4: the personal
+~/.codex/AGENTS.md went to the model in every KediCAD chat, and no setting
+turns it off (project_doc_max_bytes=0 only covers project files). So KediCAD
+has its own CODEX_HOME (config.codex_dizini). It starts out signed out; the
+first message opens the sign-in page in the browser, once. The login in
+~/.codex is neither read nor copied.
+
+A fresh CODEX_HOME also means Codex's DEFAULTS, and those have browser use,
+computer use and plugins switched ON. AYARLAR turns off everything KediCAD
+does not need.
+"""
 
 from __future__ import annotations
 
@@ -14,8 +27,30 @@ from .process import ClaudeProcess
 from .transport import ClaudeTransport, SISTEM_SOZLESMESI, TurSonucu
 
 
+KAPALI_OZELLIKLER = (
+    "shell_tool", "unified_exec", "shell_snapshot", "view_image",
+    "browser_use", "browser_use_external", "browser_use_full_cdp_access",
+    "computer_use", "image_generation", "apps", "plugins", "remote_plugin",
+    "tool_suggest", "goals", "sleep_tool", "hooks", "memories", "multi_agent",
+)
+AYARLAR = tuple(f"features.{ad}=false" for ad in KAPALI_OZELLIKLER) + (
+    'web_search="disabled"',
+    "project_doc_max_bytes=0",
+    "skills.include_instructions=false",
+    "include_environment_context=false",
+    "check_for_update_on_startup=false",
+    # KediCAD promises no telemetry; Codex's own is on by default.
+    "analytics.enabled=false",
+    "feedback.enabled=false",
+    'otel.metrics_exporter="none"',
+)
+
+GIRIS_SURESI = 10 * 60          # seconds to finish signing in
+
+
 class CodexTransport(ClaudeTransport):
     oturum_hazir = QtCore.Signal(str)
+    giris_gerekli = QtCore.Signal(str)      # address of the sign-in page
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -28,6 +63,8 @@ class CodexTransport(ClaudeTransport):
         self._saat.timeout.connect(lambda: self._hata("Codex timed out."))
         self._mesgul = False
         self._sira = 0
+        self._giris = ""                    # id of the sign-in under way
+        self._giris_eskidi = False
         self.yeni_oturum()
 
     def mesgul_mu(self):
@@ -75,6 +112,7 @@ class CodexTransport(ClaudeTransport):
         self._efor = config.efor()
         self._tur = None
         self._akan_oge = None
+        self._giris = ""
         self._son_metin = ""
         self._girdi = [{"type": "text", "text": istem}]
         self.durum_degisti.emit("calisiyor")
@@ -92,15 +130,18 @@ class CodexTransport(ClaudeTransport):
                 self._gonder()
                 return
             self.asama.emit("baglaniyor")
-            self._proc.baslat(str(locate.codex_exe()), [
-                "app-server", "--listen", "stdio://",
-                "-c", "features.shell_tool=false", "-c", "features.apps=false",
-                "-c", "features.multi_agent=false", "-c", 'web_search="disabled"',
-                "-c", "project_doc_max_bytes=0",
-            ], str(config.calisma_dizini()))
+            self._proc.ek_ortam = {"CODEX_HOME": str(config.codex_dizini())}
+            self._proc.baslat(str(locate.codex_exe()), self._argv(),
+                              str(config.calisma_dizini()))
             self._iste("initialize", clientInfo={"name": "kedicad", "version": "1.0"})
         except Exception as e:
             self._hata(str(e))
+
+    def _argv(self):
+        argv = ["app-server", "--listen", "stdio://"]
+        for ayar in AYARLAR:
+            argv += ["-c", ayar]
+        return argv
 
     def _oturum_ac(self):
         kilavuz = (config.calisma_dizini() / "CLAUDE.md").read_text(encoding="utf-8")
@@ -127,7 +168,18 @@ class CodexTransport(ClaudeTransport):
         metod, self._beklenen = self._beklenen, None
         if metod == "initialize":
             self._yaz({"method": "initialized"})
-            self._oturum_ac()
+            self._iste("account/read", refreshToken=False)
+        elif metod == "account/read":
+            if self._giris_eskidi or (sonuc.get("requiresOpenaiAuth")
+                                      and not sonuc.get("account")):
+                self._iste("account/login/start", type="chatgpt")
+            else:
+                self._oturum_ac()
+        elif metod == "account/login/start":
+            self._giris = sonuc["loginId"]
+            self._saat.start(GIRIS_SURESI * 1000)
+            self.asama.emit("giris")
+            self.giris_gerekli.emit(sonuc["authUrl"])
         elif metod in ("thread/start", "thread/resume"):
             self._thread = sonuc["thread"]["id"]
             if metod == "thread/start":
@@ -136,6 +188,18 @@ class CodexTransport(ClaudeTransport):
             self._gonder()
         elif metod == "turn/start":
             self._tur = sonuc["turn"]["id"]
+
+    def _giris_bitti(self, p):
+        if not self._giris or p.get("loginId") not in (None, self._giris):
+            return
+        self._giris = ""
+        self._saat.start(config.zaman_asimi() * 1000)
+        if p.get("success"):
+            self._giris_eskidi = False
+            self._oturum_ac()
+        else:
+            self._hata("Codex sign-in was not completed. Send the message "
+                       f"again to retry. {p.get('error') or ''}".strip())
 
     def _satir(self, satir):
         if self._proc.kasitli_olduruldu_mu():
@@ -154,11 +218,20 @@ class CodexTransport(ClaudeTransport):
                     return
                 self._saat.start()
                 if "error" in olay:
-                    self._hata(olay["error"]["message"])
+                    mesaj = olay["error"]["message"]
+                    if self._beklenen == "thread/resume":
+                        mesaj = ("This Codex chat cannot be continued. Chats "
+                                 "from KediCAD 0.6.0 or older are not in its "
+                                 "own Codex folder. Start a new chat; the "
+                                 f"document stays as it is. ({mesaj})")
+                    self._hata(mesaj)
                 else:
                     self._yanit(olay["result"])
                 return
             p = olay.get("params") or {}
+            if olay.get("method") == "account/login/completed":
+                self._giris_bitti(p)
+                return
             if not self._thread or p.get("threadId") != self._thread:
                 return
             if self._tur and p.get("turnId", self._tur) != self._tur:
@@ -192,7 +265,13 @@ class CodexTransport(ClaudeTransport):
             if self._tur and tur["id"] != self._tur:
                 return
             if tur["status"] != "completed":
-                self._hata((tur.get("error") or {}).get("message") or "Codex could not finish the turn.")
+                hata = tur.get("error") or {}
+                if hata.get("codexErrorInfo") == "unauthorized":
+                    self._giris_eskidi = True
+                    self._hata("Your Codex sign-in has expired. Send the "
+                               "message again to sign in.")
+                else:
+                    self._hata(hata.get("message") or "Codex could not finish the turn.")
             elif not self._son_metin:
                 self._hata("Codex returned an empty reply.")
             else:
