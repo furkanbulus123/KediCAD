@@ -34,6 +34,9 @@ Pick a model and effort level in the panel, then ask for a change.
 
 To point at something, select a face or edge and press **@ Selection**.
 
+To show it a photo, sketch or spec, press the paperclip, paste with `Ctrl+V`, or
+drop the file on the panel (images, `.txt`, `.md`, `.csv`).
+
 Want the cat in every workbench? Turn on **KediCAD → Show KediCAD button in every workbench**.
 
 ![The cat icon in the FreeCAD toolbar](docs/where_to_find.png)
