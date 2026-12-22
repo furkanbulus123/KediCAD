@@ -19,7 +19,7 @@ AI is happy to look at a screenshot and say "looks good" while two parts run
 through each other. KediCAD checks with numbers instead:
 
 - **It measures every step.** Overlaps, broken solids, real sizes.
-- **You stay in charge.** Code runs only when you press **Run**, and one `Ctrl+Z` undoes the whole step.
+- **You stay in charge.** Code runs only when you press **Run** (or turn on **Full-auto**), and one `Ctrl+Z` undoes the whole step.
 - **You can keep editing.** You get normal FreeCAD objects, not a frozen shape.
 
 ## Install
@@ -36,6 +36,10 @@ To point at something, select a face or edge and press **@ Selection**.
 
 To show it a photo, sketch or spec, press the paperclip, paste with `Ctrl+V`, or
 drop the file on the panel (images, `.txt`, `.md`, `.csv`).
+
+Don't want to press **Run** at every step? Turn on **Full-auto** next to the
+paperclip and the AI works until the job is done. Nobody reads the code before it
+runs then, so don't use it on files you don't trust.
 
 Want the cat in every workbench? Turn on **KediCAD → Show KediCAD button in every workbench**.
 
