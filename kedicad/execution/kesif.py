@@ -44,8 +44,12 @@ from . import dogrulama, olcum
 # objects but used only 0.48 s of its time budget (3.0 s). So the COUNT was
 # the brake, while the real resource is TIME. We raise the count and leave
 # braking to time; the order was prioritised too (see _oncelik).
+# 3.0 -> 8.0 s: MEASURED on the heykel model (191 objects, 6 real parts). The
+# survey took 8 s but only 3 s of it measured anything, and the tower and both
+# piers were left out; the rest went to sorting (see _oncelik). The six parts
+# need about 6 s, so 8 covers them in the time it already took.
 AZAMI_NESNE = 24
-SURE_BUTCESI = 3.0
+SURE_BUTCESI = 8.0
 
 # Types outside the survey: these are scaffolding, not "existing work".
 _ATLANAN = (
@@ -74,14 +78,18 @@ def _oncelik(o) -> tuple:
     `doc.Objects` order. So most of the sails whose overlap we were asking
     about were never measured.
 
-    Key (smaller = first): solid with volume > shape with faces > mesh >
-    the rest (sketch, wire, 2D). On a tie the visible one first — what the
-    user sees on screen is the work itself.
+    Key (smaller = first): solid > shape with faces > mesh > the rest
+    (sketch, wire, 2D). On a tie the visible one first — what the user sees
+    on screen is the work itself.
+
+    The volume is NOT read here. It used to be, and on 191 objects that alone
+    took 5.4 s, before the survey's own clock even started; asking whether
+    there is a solid takes 0.01 s.
     """
     kati = yuzey = mesh = False
     try:
         s = o.Shape
-        kati = bool(s.Solids) and abs(s.Volume) > 1e-9
+        kati = bool(s.Solids)
         yuzey = bool(s.Faces)
     except Exception:                                            # noqa: BLE001
         pass
@@ -184,6 +192,33 @@ def ilgili_nesneler(doc) -> list:
         return []
     return sorted((o for o in doc.Objects if not _atlanir_mi(o)),
                   key=_oncelik)
+
+
+def ayir(doc) -> tuple[list, list, list]:
+    """(end products, features inside bodies, hidden raw material).
+
+    MEASURED (heykel, 191 objects): 175 were features of a body, 10 were
+    hidden raw material and 6 were the parts themselves. A feature repeats
+    its body's shape, so listing both spent the budget on the same part
+    twice. If everything is raw material, nothing is dropped.
+    """
+    urun, ozellik, ham = [], [], []
+    for o in ilgili_nesneler(doc):
+        if govdesi(o) is not None:
+            ozellik.append(o)
+        elif tuketilmis_mi(o):
+            ham.append(o)
+        else:
+            urun.append(o)
+    if not urun:
+        urun, ham = ham, []
+    return urun, ozellik, ham
+
+
+def _adlar(nesneler, azami: int = 8) -> str:
+    fazla = len(nesneler) - azami
+    return ", ".join(o.Name for o in nesneler[:azami]) + (
+        f", +{fazla}" if fazla > 0 else "")
 
 
 def kesif(nesne=None, yaz: bool = True) -> str:
@@ -297,13 +332,12 @@ def kesif_metni(doc=None, azami: int = AZAMI_NESNE,
                 sure_butcesi: float = SURE_BUTCESI) -> str:
     """Measured summary of the document. Empty string for an empty document."""
     doc = doc or App.ActiveDocument
-    nesneler = ilgili_nesneler(doc)
+    t0 = time.time()
+    nesneler, ozellikler, ham = ayir(doc)
     if not nesneler:
         return ""
 
-    t0 = time.time()
-    satirlar = [f"SURVEY — {len(nesneler)} objects measured (deterministic, "
-                f"not guessed):"]
+    satirlar = []
 
     try:
         b = doc.BoundBox if hasattr(doc, "BoundBox") else None
@@ -313,10 +347,10 @@ def kesif_metni(doc=None, azami: int = AZAMI_NESNE,
         satirlar.append(f"document bounds: {olcum._sayi(b.XLength)}x"
                         f"{olcum._sayi(b.YLength)}x{olcum._sayi(b.ZLength)} mm")
 
-    atlanan = 0
+    atlanan: list = []
     for i, o in enumerate(nesneler):
         if i >= azami or time.time() - t0 > sure_butcesi:
-            atlanan = len(nesneler) - i
+            atlanan = nesneler[i:]
             break
         try:
             satirlar.extend(_bir_nesne(o))
@@ -324,8 +358,21 @@ def kesif_metni(doc=None, azami: int = AZAMI_NESNE,
             log.uyari(f"survey: {o.Name}: {e}")
 
     if atlanan:
-        satirlar.append(f"  ... {atlanan} objects NOT measured (limit reached). "
-                        f"If needed, measure by name: kesif(doc.getObject('name'))")
+        satirlar.append(f"  ... {len(atlanan)} objects NOT measured (limit "
+                        f"reached): {_adlar(atlanan)}. If needed, measure by "
+                        f"name: survey(doc.getObject('name'))")
+    if ozellikler:
+        satirlar.append(f"  not listed: {len(ozellikler)} features and "
+                        f"sketches inside bodies (the body stands for them)")
+    if ham:
+        satirlar.append(f"  not listed: {len(ham)} hidden raw-material "
+                        f"objects: {_adlar(ham)}")
 
+    # The header says how many were REALLY measured. It used to give the
+    # total: "191 objects measured" when 186 of them were not.
+    toplam = len(nesneler)
+    kac = str(toplam) if not atlanan else f"{toplam - len(atlanan)} of {toplam}"
+    satirlar.insert(0, f"SURVEY — {kac} objects measured (deterministic, "
+                       f"not guessed):")
     satirlar.append(f"measurement time: {time.time() - t0:.2f} s")
     return "\n".join(satirlar)
