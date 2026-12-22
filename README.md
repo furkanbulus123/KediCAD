@@ -25,7 +25,7 @@ through each other. KediCAD checks with numbers instead:
 ## Install
 
 1. In FreeCAD 1.1, open **Tools → Addon manager**, search for **KediCAD** and install it.
-2. Install and sign in to [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (Opus or Sonnet) or [Codex CLI](https://developers.openai.com/codex/cli/) (Sol or Astra).
+2. Install and sign in to [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (Opus or Sonnet) or install [Codex CLI](https://developers.openai.com/codex/cli/) (Sol or Astra; KediCAD opens the sign-in page with your first message).
 3. Restart FreeCAD and pick **KediCAD** from the workbench list.
 
 Pick a model and effort level in the panel, then ask for a change.
