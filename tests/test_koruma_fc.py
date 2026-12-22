@@ -495,6 +495,86 @@ kontrol("24 nesneye kadar olcebiliyor",
         _metin.count("volume=") >= 12, _metin.count("volume="))
 App.closeDocument(_kd.Name)
 
+# ============================== GOVDE TEK PARCA SAYILIR (heykel, MANTIK 59)
+bolum("survey/health: govde bir kez, ozellikleri ayri ayri DEGIL")
+# OLCULDU: 191 nesnenin 175'i govde ozelligiydi. survey 5 nesne olcup
+# "191 objects measured" yazdi, kule hic olculmedi; health 85 sn surdu.
+from kedicad.execution import dogrulama as _dog, olcum as _olc
+
+_gd = App.newDocument("GovdeTek")
+_govdeler = []
+for _i in range(3):
+    _b = _gd.addObject("PartDesign::Body", "Govde%d" % _i)
+    for _j in range(3):
+        _kutu = _b.newObject("PartDesign::AdditiveBox", "Oz%d_%d" % (_i, _j))
+        _kutu.Length = _kutu.Width = 10
+        _kutu.Height = 10 + 5 * _j
+    _b.Placement.Base.x = _i * 40
+    _govdeler.append(_b)
+_ta = _gd.addObject("Part::Box", "KesimTabani")
+_ka = _gd.addObject("Part::Cylinder", "KesimAleti")
+_ke = _gd.addObject("Part::Cut", "Kesim")
+_ke.Base, _ke.Tool = _ta, _ka
+_ke.Placement.Base.x = -40
+_gd.recompute()
+_ta.Visibility = _ka.Visibility = False
+
+_ur, _oz, _hm = _kesif.ayir(_gd)
+kontrol("asil parcalar: 3 govde + kesim",
+        sorted(o.Name for o in _ur) == ["Govde0", "Govde1", "Govde2", "Kesim"],
+        [o.Name for o in _ur])
+kontrol("9 ozellik ayrildi", len(_oz) == 9, [o.Name for o in _oz])
+kontrol("gizli hammadde ayrildi",
+        sorted(o.Name for o in _hm) == ["KesimAleti", "KesimTabani"],
+        [o.Name for o in _hm])
+
+_m = _kesif.kesif_metni(_gd)
+kontrol("survey her govdeyi olctu, ozelligi olcmedi",
+        all("  %s (" % o.Name in _m for o in _ur) and "  Oz0_0 (" not in _m, _m)
+kontrol("survey basligi gercek sayiyi yaziyor",
+        _m.startswith("SURVEY — 4 objects measured"), _m[:80])
+kontrol("survey neyi listelemedigini SOYLUYOR",
+        "9 features and sketches inside bodies" in _m
+        and "2 hidden raw-material" in _m and "KesimAleti" in _m, _m[-400:])
+_m = _kesif.kesif_metni(_gd, azami=1)
+kontrol("sinir dolunca baslik '1 of 4' diyor",
+        _m.startswith("SURVEY — 1 of 4 objects measured"), _m[:80])
+kontrol("olculmeyenlerin ADI yaziliyor",
+        "3 objects NOT measured" in _m
+        and sum(o.Name in _m.split("NOT measured")[1].split("If needed")[0]
+                for o in _ur) == 3, _m)
+
+_h = _olc.saglik(yaz=False)
+kontrol("health: parcalar + hammadde, ozellikler ayri degil",
+        sorted(k["ad"] for k in _h["nesneler"])
+        == ["Govde0", "Govde1", "Govde2", "Kesim", "KesimAleti", "KesimTabani"],
+        [k["ad"] for k in _h["nesneler"]])
+kontrol("health ozelliklere nasil bakildigini SOYLUYOR",
+        "only checked for a failed state" in _h["satir"], _h["satir"])
+
+_asil_durum = _dog._durum_hatali_mi
+_dog._durum_hatali_mi = lambda o: "bozuk" if o.Name == "Oz1_2" else ""
+try:
+    _h = _olc.saglik(yaz=False)
+finally:
+    _dog._durum_hatali_mi = _asil_durum
+kontrol("health hesaplanamayan OZELLIGI hala yakaliyor",
+        [k["ad"] for k in _h["kusurlu"]] == ["Oz1_2"]
+        and "feature failed" in _h["satir"], _h["satir"])
+
+_iz = _dog._parmak_izi(_govdeler[0].Shape)
+_dog._gecerlilik_hafiza[(_gd.Name, "Govde0")] = (_iz, False)
+kontrol("health degismeyen sekilde isValid'i tekrar hesaplamiyor",
+        any(k["ad"] == "Govde0" for k in _olc.saglik(yaz=False)["kusurlu"]))
+_gd.getObject("Oz0_2").Height = 33
+_gd.recompute()
+kontrol("sekil degisince isValid YENIDEN hesaplaniyor",
+        not _olc.saglik(yaz=False)["kusurlu"])
+
+for _o in list(_ur):
+    _o.Visibility = True
+App.closeDocument(_gd.Name)
+
 _yaz("")
 _yaz("=" * 70)
 _yaz("GECTI %d   BASARISIZ %d" % (gecti, basarisiz))
