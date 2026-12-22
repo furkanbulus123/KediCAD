@@ -24,7 +24,8 @@ from PySide import QtCore
 
 from .. import config, izin, locate
 from .process import ClaudeProcess
-from .transport import ClaudeTransport, SISTEM_SOZLESMESI, TurSonucu
+from .transport import (ClaudeTransport, SISTEM_SOZLESMESI, TurSonucu,
+                        resim_turu)
 
 
 KAPALI_OZELLIKLER = (
@@ -125,7 +126,7 @@ class CodexTransport(ClaudeTransport):
             for png in (gorsel if isinstance(gorsel, list) else [gorsel]):
                 if png:
                     veri = base64.b64encode(png).decode("ascii")
-                    self._girdi.append({"type": "image", "url": "data:image/png;base64," + veri})
+                    self._girdi.append({"type": "image", "url": f"data:{resim_turu(png)};base64,{veri}"})
             if self._proc.calisiyor_mu():
                 self._gonder()
                 return
