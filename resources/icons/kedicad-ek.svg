@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- "Attach": paperclip. Same pen as the other icons (#2b6cb0, round ends). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <path d="M46 18 L46 42 A14 14 0 0 1 18 42 L18 18 A9 9 0 0 1 36 18 L36 41 A4 4 0 0 1 28 41 L28 21" fill="none" stroke="#2b6cb0"
+        stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
