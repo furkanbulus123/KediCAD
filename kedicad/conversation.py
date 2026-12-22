@@ -11,7 +11,7 @@ import time
 
 from PySide import QtCore, QtGui
 
-from . import config, gorunum, log
+from . import config, ekler as _ekler, gorunum, log
 from .context import serializer
 from .execution import blocks
 from .execution.executor import CodeExecutor, kirp
@@ -236,8 +236,13 @@ class ConversationController(QtCore.QObject):
         return self.transport.mesgul_mu()
 
     def gonder(self, metin: str, gorsel: bytes | None = None,
-               kullanici_mi: bool = True) -> None:
+               kullanici_mi: bool = True, ekler=(), eksik=()) -> None:
+        """`ekler`: what the user attached (ekler.Ek). `eksik`: file paths in
+        the message that could not be attached — the model is told, so it
+        does not talk about a file it never saw."""
         metin = (metin or "").strip()
+        if not metin and ekler:
+            metin = "See the attached files."
         if not metin:
             return
         if self.mesgul_mu():
@@ -262,11 +267,13 @@ class ConversationController(QtCore.QObject):
             self._visual_warning = False
 
         if kullanici_mi:
-            self.mesaj.emit("user", metin)
+            self.mesaj.emit("user", "\n".join(
+                x for x in (metin, _ekler.kisa_ozet(ekler)) if x))
         self.gunluk.oturum_ac(self.transport.oturum)
         # A message the human typed and a turn the panel sent on its own
         # must be DISTINGUISHABLE in the log.
-        (self.gunluk.kullanici if kullanici_mi else self.gunluk.otomatik)(metin)
+        (self.gunluk.kullanici if kullanici_mi else self.gunluk.otomatik)(
+            "\n".join(x for x in (metin, _ekler.gunluk_ozeti(ekler)) if x))
 
         self.executor.oturumu_ayarla(self.transport.oturum)
         self._streaming = False
@@ -290,6 +297,12 @@ class ConversationController(QtCore.QObject):
                 refs = ""
             if refs:
                 context += "\n\n" + refs
+
+        block = _ekler.istem_metni(ekler, eksik)
+        if block:
+            context += "\n\n" + block
+        if ekler:
+            gorsel = _ekler.resimler(ekler)
 
         self.transport.tur_gonder(f"{context}\n\n<request>\n{metin}\n</request>",
                                   gorsel=gorsel)
