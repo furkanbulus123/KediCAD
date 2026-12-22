@@ -20,6 +20,7 @@ from .. import config, izin, kayitlar, locate, log
 from ..context import serializer
 from ..conversation import ConversationController, _short_num
 from .code_card import CodeCard
+from .ek_seridi import EkSeridi, MesajKutusu, birakilabilir
 
 NESNE_ADI = "KediCADPanel"
 
@@ -493,34 +494,19 @@ class KediCADPanel(QtWidgets.QWidget):
                 kutu.setCurrentIndex(i)
         kutu.setToolTip("Opus and Sonnet use Claude. Sol and Astra use Codex.\n"
                         "Switching providers starts a new chat.")
-        # "Opus" becomes "Opus 5.5" after the first reply: let the box grow.
-        kutu.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToContents)
         kutu.currentIndexChanged.connect(self._model_degisti)
         self.model_secici = kutu
-        self.ctl.transport.tur_bitti.connect(self._model_surumunu_yaz)
         return kutu
-
-    def _model_surumunu_yaz(self, sonuc) -> None:
-        """Puts the real version in the box, from the model that answered."""
-        kutu = self.model_secici
-        for i in range(kutu.count()):
-            etiket = config.model_etiketi(kutu.itemData(i), sonuc.model)
-            if etiket and etiket != kutu.itemText(i):
-                kutu.setItemText(i, etiket)
 
     def _model_degisti(self, i: int) -> None:
         onceki = config.codex_mi()
         config.modeli_ayarla(self.model_secici.itemData(i))
         if onceki != config.codex_mi():
-            self._saglayici_degisti()
+            self.ctl.saglayici_degisti()
             self.mesaj_ekle("sistem", f"New chat with {self.model_secici.currentText()}. "
                             "Use History to resume an earlier chat.")
             return
         self._ayar_uygula("Model", self.model_secici.currentText())
-
-    def _saglayici_degisti(self):
-        self.ctl.saglayici_degisti()
-        self.ctl.transport.tur_bitti.connect(self._model_surumunu_yaz)
 
     def _efor_secici(self) -> QtWidgets.QComboBox:
         """AMOUNT OF THINKING — the real source of latency.
@@ -599,7 +585,11 @@ class KediCADPanel(QtWidgets.QWidget):
 
     def _giris_alani(self) -> QtWidgets.QHBoxLayout:
         c = QtWidgets.QHBoxLayout()
-        self.giris = QtWidgets.QPlainTextEdit()
+        self.serit = EkSeridi()
+        self.serit.bildir.connect(lambda m: self.mesaj_ekle("sistem", m))
+        self.giris = MesajKutusu(self.serit)
+        self.giris.textChanged.connect(
+            lambda: self.serit.metni_tara(self.giris.toPlainText()))
         self.giris.setPlaceholderText(
             "What do you want to build?   (Ctrl+Enter to send)")
         self.giris.setFixedHeight(64)
@@ -612,12 +602,25 @@ class KediCADPanel(QtWidgets.QWidget):
             "into your message (@Pad.Face3). Do it again for another one, "
             "e.g. “make @Pad.Face3 parallel to @Box.Face1”.")
         self.btn_secim.clicked.connect(self._secimi_ekle)
+        self.btn_ek = _ikon_dugmesi("kedicad-ek.svg", "Attach")
+        self.btn_ek.setToolTip(
+            "Attach\n"
+            "Adds reference images or text files (txt, md, csv) to your "
+            "message.\n"
+            "You can also paste a screenshot with Ctrl+V, drop files on the "
+            "panel, or write a file's full path in the message.")
+        self.btn_ek.clicked.connect(lambda *_: self.serit.sec())
+        _yuksekligi_esitle((self.btn_ek,), (self.btn_secim,))
+        # Dropping anywhere on the panel works, not only on the text box.
+        self.setAcceptDrops(True)
         ust = QtWidgets.QHBoxLayout()
         ust.addWidget(self.btn_secim)
+        ust.addWidget(self.btn_ek)
         ust.addStretch(1)
         sol = QtWidgets.QVBoxLayout()
         sol.setSpacing(4)
         sol.addLayout(ust)
+        sol.addWidget(self.serit)
         sol.addWidget(self.giris)
         c.addLayout(sol, 1)
 
@@ -662,15 +665,34 @@ class KediCADPanel(QtWidgets.QWidget):
 
     def gonder(self) -> None:
         metin = self.giris.toPlainText().strip()
-        if not metin:
+        if not metin and not self.serit.ekler:
+            return
+        if self.ctl.mesgul_mu():
+            # Ctrl+Enter gets here even while Send is disabled. Say so and
+            # keep the text and the attachments in place.
+            self.mesaj_ekle("sistem", "The previous request is still running. "
+                                      "Wait for it or press Cancel.")
             return
         if not self._izin_al():
             # The text STAYS in the box: saying no must not cost the user
             # what they typed.
             self.mesaj_ekle("sistem", izin.REDDEDILDI)
             return
+        ekler, eksik = self.serit.al(metin)
         self.giris.clear()
-        self.ctl.gonder(metin)
+        if eksik:
+            self.mesaj_ekle("sistem", "Sent without: " + ", ".join(eksik))
+        self.ctl.gonder(metin, ekler=ekler, eksik=eksik)
+
+    def dragEnterEvent(self, olay) -> None:
+        if birakilabilir(olay.mimeData()):
+            olay.acceptProposedAction()
+        else:
+            olay.ignore()
+
+    def dropEvent(self, olay) -> None:
+        if self.serit.mime_al(olay.mimeData()):
+            olay.acceptProposedAction()
 
     def _secimi_ekle(self) -> None:
         """Writes the selection into the message as @tokens, at the cursor."""
@@ -975,7 +997,7 @@ class KediCADPanel(QtWidgets.QWidget):
             engel = self.model_secici.blockSignals(True)
             self.model_secici.setCurrentIndex(self.model_secici.findData(model))
             self.model_secici.blockSignals(engel)
-            self._saglayici_degisti()
+            self.ctl.saglayici_degisti()
         # We DO NOT CLEAR the screen: "New chat" does not clear it either,
         # and wiping the stream would also take away the code cards run so
         # far. A system line is enough as a separator.
