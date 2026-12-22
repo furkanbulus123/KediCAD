@@ -276,6 +276,7 @@ class KediCADPanel(QtWidgets.QWidget):
 
         self.ctl.mesaj.connect(self.mesaj_ekle)
         self.ctl.oneri.connect(self.kart_ekle)
+        self.ctl.calisma_basliyor.connect(self._oto_basliyor)
         self.ctl.calisma_sonucu.connect(self._calisma_sonucu)
         self.ctl.durum.connect(self._durum)
         self.ctl.bilgi_satiri.connect(self._bilgi_satiri)
@@ -330,6 +331,15 @@ class KediCADPanel(QtWidgets.QWidget):
         except Exception:
             pass
         super().closeEvent(olay)
+
+    def hideEvent(self, olay):
+        # Closing the panel ends full-auto: we promise that nothing is sent
+        # while it is closed (izin.GONDERILMEYENLER), and nobody would see
+        # the runs. A dock that is only behind another tab is not isHidden().
+        dock = self.parentWidget()
+        if dock is not None and dock.isHidden():
+            self.btn_oto.setChecked(False)
+        super().hideEvent(olay)
 
     # -- setup -------------------------------------------------------------
 
@@ -610,12 +620,32 @@ class KediCADPanel(QtWidgets.QWidget):
             "You can also paste a screenshot with Ctrl+V, drop files on the "
             "panel, or write a file's full path in the message.")
         self.btn_ek.clicked.connect(lambda *_: self.serit.sec())
-        _yuksekligi_esitle((self.btn_ek,), (self.btn_secim,))
+        self.btn_oto = QtWidgets.QPushButton("Full-auto")
+        self.btn_oto.setCheckable(True)
+        self.btn_oto.setToolTip(
+            "Full-auto\n"
+            "The AI runs its code by itself, step after step, until the job "
+            "is done. You do not press Run.\n"
+            "Press again to stop after the current step; Cancel stops it "
+            "while the AI is answering.\n"
+            "Nobody reads the code before it runs, and it runs with your "
+            "full permissions. Changes to the document can be undone.")
+        # On has to be visible at a glance. min-width: 0 lifts the theme's
+        # 106 px button floor (see _ikon_dugmesi), so the panel can stay
+        # narrow.
+        self.btn_oto.setStyleSheet(
+            "QPushButton { min-width: 0px; padding-left: 8px; "
+            "padding-right: 8px; } "
+            "QPushButton:checked { background-color: #c25e00; color: white; "
+            "border: 1px solid #8f4500; border-radius: 3px; }")
+        self.btn_oto.toggled.connect(self._tam_oto)
+        _yuksekligi_esitle((self.btn_ek, self.btn_oto), (self.btn_secim,))
         # Dropping anywhere on the panel works, not only on the text box.
         self.setAcceptDrops(True)
         ust = QtWidgets.QHBoxLayout()
         ust.addWidget(self.btn_secim)
         ust.addWidget(self.btn_ek)
+        ust.addWidget(self.btn_oto)
         ust.addStretch(1)
         sol = QtWidgets.QVBoxLayout()
         sol.setSpacing(4)
@@ -1152,14 +1182,31 @@ class KediCADPanel(QtWidgets.QWidget):
         self._kartlar.append(k)
         self._ekle(k)
 
-    def _kart_calistir(self, blok) -> None:
+    def _karti_beklet(self, blok) -> None:
         # Remember which card is waiting for the result — so it is written
         # to the right card when the signal comes back.
         for k in self._kartlar:
             if k.blok is blok:
                 self._bekleyen = k
                 break
+
+    def _kart_calistir(self, blok) -> None:
+        self._karti_beklet(blok)
         self.ctl.blogu_calistir(blok)
+
+    # -- full-auto ---------------------------------------------------------
+
+    def _tam_oto(self, acik: bool) -> None:
+        self.mesaj_ekle("sistem", (
+            "Full-auto is on: the AI runs its code without asking, until the "
+            "job is done. Press Full-auto again to stop." if acik else
+            "Full-auto is off: code runs when you press Run."))
+        self.ctl.full_auto_ayarla(acik)
+
+    def _oto_basliyor(self, blok) -> None:
+        self._karti_beklet(blok)
+        if self._bekleyen is not None:
+            self._bekleyen.basladi()
 
 
 # --------------------------------------------------------------------------
