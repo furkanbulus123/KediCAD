@@ -764,6 +764,7 @@ class KediCADPanel(QtWidgets.QWidget):
 
     _ASAMA_ADI = {
         "baglaniyor": "connecting",
+        "giris": "waiting for you to sign in",
         "istek gonderildi": "request sent",
         "dusunuyor": "thinking",
         "yaziyor": "writing",
@@ -824,7 +825,9 @@ class KediCADPanel(QtWidgets.QWidget):
             return
 
         ogut = "Press Cancel to stop"
-        for esik, yazi in self._OGUT:
+        # Waiting for the browser sign-in says nothing about the request.
+        giris = self._asama_ad == self._ASAMA_ADI["giris"]
+        for esik, yazi in () if giris else self._OGUT:
             if gecen >= esik:
                 ogut = yazi
                 break
