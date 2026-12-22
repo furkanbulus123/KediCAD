@@ -20,10 +20,11 @@ connectors, settings, hooks and personal `CLAUDE.md` files are not loaded. Code
 runs only when you press **Run**, so read it first; a document from someone else
 could contain instructions meant for the AI.
 
-Codex uses your local CLI configuration and saves its own conversation history.
-KediCAD requests a read-only sandbox, disables shell and web search, and
-rejects tool approval requests. Check your Codex settings for other configured
-integrations before sharing sensitive designs.
+KediCAD's Codex session is separate from your own Codex setup too. It has its own
+folder and its own sign-in, so your personal `AGENTS.md`, settings, MCP servers
+and skills are not loaded. Shell, web search, browser and computer use, plugins
+and Codex telemetry are switched off, the sandbox is read-only, and tool approval
+requests are rejected.
 
 The applicable policy is [Anthropic's](https://www.anthropic.com/legal/privacy)
 or [OpenAI's](https://openai.com/policies/privacy-policy/), depending on the model.
@@ -34,6 +35,7 @@ KediCAD keeps its own logs and backups in FreeCAD's user data folder
 - `backups\` — a copy of your document saved before the first AI change
   (**KediCAD → Backups...** opens one). The newest 30 of each document are
   kept; older ones are deleted after 30 days.
+- `codex\` — KediCAD's own Codex sign-in and chat history. Delete it to sign out.
 
-Delete either folder at any time. (Up to v0.4.0 these lived inside the addon
+Delete any of these folders at any time. (Up to v0.4.0 these lived inside the addon
 folder; KediCAD moves them over on first start.)
