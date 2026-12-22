@@ -116,6 +116,29 @@ _AI_PREFIX = "AI: "
 # knowing.
 _REPAIR_LIMIT = 2
 
+# FULL-AUTO: at most this many runs in a row without the user doing anything.
+# Not a budget for a normal job (the best measured one took 8 blocks), only
+# a stop for a chain that never ends while nobody is watching.
+_AUTO_LIMIT = 50
+
+# Rides on every turn while full-auto is on. The contract tells the model
+# that the user presses Run on each card and reads it first; in this mode
+# neither is true, and the difference has to be said.
+_FULL_AUTO_NOTE = (
+    "<mode>\nFULL-AUTO is on for this turn: the host runs your code block as "
+    "soon as your reply ends. Nobody presses Run and nobody reads the code "
+    "first. Work through your plan to the end on your own: one writing block "
+    "per reply, read its result, fix what is wrong, then the next step.\n"
+    "- Do not ask for approval and do not tell the user to press Run. When a "
+    "sensible default exists, take it, say it in one line and go on.\n"
+    "- Ask (without a code block) only when the job cannot be built without "
+    "the answer, or before deleting or replacing something the user made "
+    "that they did not clearly ask you to.\n"
+    "- Stay inside the open document: no other files, programs or network "
+    "unless the user asked for it (an export, for example).\n"
+    "- When the job is finished, reply WITHOUT a code block. That is what "
+    "ends the run.\n</mode>")
+
 
 def _short_num(n: int) -> str:
     """12400 -> '12.4k'. The panel is cramped, raw numbers are unreadable."""
@@ -136,6 +159,7 @@ class ConversationController(QtCore.QObject):
     akis_bitti = QtCore.Signal()
     asama = QtCore.Signal(str)               # idle | thinking | writing
     oneri = QtCore.Signal(object)            # blocks.KodBloku
+    calisma_basliyor = QtCore.Signal(object)  # KodBloku, full-auto only
     calisma_sonucu = QtCore.Signal(object)   # executor.CalismaSonucu
     durum = QtCore.Signal(str)               # bosta | calisiyor | oluyor
     bilgi_satiri = QtCore.Signal(str, str)   # text, tooltip
@@ -171,6 +195,16 @@ class ConversationController(QtCore.QObject):
         self._undo_turns = 0
         self._repair_turns = 0
         self._last_error = ""
+
+        # FULL-AUTO (the panel's button): code blocks run without the user
+        # pressing Run. Never stored in the settings — every FreeCAD start
+        # begins with it off.
+        self.full_auto = False
+        self._auto_timer = QtCore.QTimer(self)
+        self._auto_timer.setSingleShot(True)
+        self._auto_timer.timeout.connect(self._auto_step)
+        self._turn_doc = ""        # document the last turn was about
+
         # What the model has already seen of the object list (see
         # serializer.NesneHafizasi), and what the context did last turn.
         self._nesne_hafizasi = serializer.NesneHafizasi()
@@ -229,6 +263,14 @@ class ConversationController(QtCore.QObject):
         self._prev_context = 0
         self._compaction_note = False
         self._context_warned = False
+        self._auto_timer.stop()
+        self._auto_runs = 0
+        self._auto_wait_told = False
+        # Blocks of the LAST reply that have not run yet.
+        self._waiting: list[blocks.KodBloku] = []
+        # Results of the other blocks of the same reply; they ride on the
+        # next turn (only one automatic turn can go out at a time).
+        self._earlier_results: list[str] = []
 
     # -- public -----------------------------------------------------------
 
@@ -250,6 +292,10 @@ class ConversationController(QtCore.QObject):
                                       "Wait for it or press Cancel.")
             return
 
+        # A new turn: the cards of the previous reply are no longer "next".
+        self._auto_timer.stop()
+        self._waiting = []
+
         # A REAL user message resets the visual-check counter; an
         # automatically sent visual turn does not reset it, otherwise the
         # limit would never be reached.
@@ -259,6 +305,7 @@ class ConversationController(QtCore.QObject):
             self._repair_turns = 0
             self._last_error = ""
             self._visual_warning = False
+            self._auto_runs = 0
         elif self._visual_warning:
             # A dropped visual request does NOT stay silent. We open no
             # extra turn; it rides at the end of the automatic prompt that
@@ -278,6 +325,7 @@ class ConversationController(QtCore.QObject):
         self.executor.oturumu_ayarla(self.transport.oturum)
         self._streaming = False
         self._t0 = time.time()
+        self._turn_doc = self._doc_name()
         try:
             context = serializer.belge_metni(hafiza=self._nesne_hafizasi)
         except Exception as e:
@@ -301,6 +349,13 @@ class ConversationController(QtCore.QObject):
         block = _ekler.istem_metni(ekler, eksik)
         if block:
             context += "\n\n" + block
+        if self._earlier_results:
+            context += ("\n\n<earlier_results>\nThe other code blocks of your "
+                        "last reply:\n" + "\n---\n".join(self._earlier_results)
+                        + "\n</earlier_results>")
+            self._earlier_results = []
+        if self.full_auto:
+            context += "\n\n" + _FULL_AUTO_NOTE
         if ekler:
             gorsel = _ekler.resimler(ekler)
 
@@ -348,8 +403,110 @@ class ConversationController(QtCore.QObject):
         self.executor.oturumu_ayarla(oturum)
         self.bilgi_satiri.emit("", "")
 
-    def blogu_calistir(self, blok: blocks.KodBloku) -> None:
-        """When 'Run' is pressed in the panel."""
+    # -- full-auto ---------------------------------------------------------
+
+    def full_auto_ayarla(self, acik: bool) -> None:
+        """The panel's Full-auto button.
+
+        Turning it on also runs the cards of the last reply that are still
+        waiting: the user presses it exactly when a card is in front of them.
+        Turning it off lets the current turn finish; its card then waits for
+        Run as usual.
+        """
+        self.full_auto = bool(acik)
+        self._auto_runs = 0
+        self._auto_wait_told = False
+        if self.full_auto:
+            self._auto_timer.start(0)
+        else:
+            self._auto_timer.stop()
+
+    @staticmethod
+    def _doc_name() -> str:
+        import FreeCAD as App
+
+        doc = App.ActiveDocument
+        return doc.Name if doc is not None else ""
+
+    @staticmethod
+    def _dialog_open() -> bool:
+        """Is the user inside a sketch or a task dialog right now?"""
+        try:
+            import FreeCADGui as Gui
+            return bool(Gui.Control.activeDialog())
+        except Exception:                                        # noqa: BLE001
+            return False
+
+    def _auto_stop(self, reason: str) -> None:
+        self.mesaj.emit("sistem", "Full-auto paused: " + reason)
+        self.gunluk.sistem("FULL-AUTO paused: " + reason)
+
+    def _auto_step(self) -> None:
+        """Runs the next waiting block without the user.
+
+        Goes through the timer, never straight from _turn_done: the card gets
+        painted first and a click on the button between two steps counts.
+
+        With Run, the user's eyes made sure of three things that nobody
+        checks here, so the host does: it is still the document the code was
+        written for, the user is not in the middle of an edit (our
+        transaction would close theirs), and the chain ends some day.
+        """
+        if not self.full_auto or not self._waiting or self.mesgul_mu():
+            return
+        now = self._doc_name()
+        if not now:
+            self._auto_stop("no document is open. Create one (File > New), "
+                            "then press Run on the last card.")
+            return
+        if now != self._turn_doc:
+            self._auto_stop(
+                f"the active document is now “{now}”, but this step was "
+                f"written for “{self._turn_doc or 'no document'}”. Go to the "
+                "right document and press Run on the last card.")
+            return
+        if self._auto_runs >= _AUTO_LIMIT:
+            self._auto_stop(f"{_AUTO_LIMIT} runs in a row. Press Run on the "
+                            "last card to let it go on.")
+            return
+        if self._dialog_open():
+            if not self._auto_wait_told:
+                self._auto_wait_told = True
+                self.mesaj.emit("sistem", "Full-auto is waiting: close the "
+                                          "sketch or task dialog you have open.")
+            self._auto_timer.start(1000)
+            return
+        self._auto_wait_told = False
+        self._auto_runs += 1
+        self.gunluk.sistem(f"FULL-AUTO run {self._auto_runs}")
+        block = self._waiting[0]
+        self.calisma_basliyor.emit(block)
+        self.blogu_calistir(block, kullanici_mi=False)
+
+    def _remember_result(self, block: blocks.KodBloku, text: str) -> None:
+        self._earlier_results.append(f"[{block.baslik or 'code block'}]\n{text}")
+
+    def _auto_blocked(self) -> None:
+        """The repeat guard stopped a full-auto run. With Run this is a
+        question to the user; here only the model can answer it, by the same
+        rule: asking for it a second time means it is wanted."""
+        self._waiting = []
+        self.gonder(
+            "Your code block was NOT run: exactly the same code ran a moment "
+            "ago, and running it again would add a second copy on top. If "
+            "that step is already done, go on with the next one, or finish "
+            "without a code block. If you really need it again (a "
+            "measurement, for example), send the same block once more and it "
+            "will run.", kullanici_mi=False)
+
+    # -- running -----------------------------------------------------------
+
+    def blogu_calistir(self, blok: blocks.KodBloku,
+                       kullanici_mi: bool = True) -> None:
+        """When 'Run' is pressed in the panel, or from _auto_step."""
+        if kullanici_mi:
+            self._auto_runs = 0
+        self._waiting = [b for b in self._waiting if b is not blok]
         self.gunluk.kod(blok.kod, blok.baslik)
         redo_vardi = self._redo_count()
         result = self.executor.calistir(blok.kod, blok.baslik)
@@ -383,7 +540,27 @@ class ConversationController(QtCore.QObject):
         # "your code crashed" would send it pointlessly looking for another
         # way.
         if result.engellendi:
+            if self.full_auto and not kullanici_mi:
+                self._auto_blocked()
             return
+
+        if self.full_auto:
+            if result.basarili:
+                # The two budgets are per STEP here. They reset with a user
+                # message, and in full-auto there is none for the whole job.
+                self._repair_turns = self._undo_turns = 0
+                self._last_error = ""
+                if self._waiting:
+                    # Another block of the same reply comes first; its turn
+                    # carries this result too.
+                    self._remember_result(blok, result.modele_metin())
+                    self._auto_timer.start(0)
+                    return
+            else:
+                for b in self._waiting:
+                    self._remember_result(
+                        b, "NOT RUN, because the block before it failed.")
+                self._waiting = []
 
         # The model wanted to SEE this code's RESULT. Capturing now: the
         # code ran, the 3D is current. updateGui() was called above so the
@@ -393,7 +570,9 @@ class ConversationController(QtCore.QObject):
                 # If there is output it RIDES ON the same turn — spending a
                 # separate turn is pointless and the model should see the
                 # two messages in order, together.
-                self._send_visual(result.cikti)
+                self._send_visual(result.cikti or (
+                    "(the code ran and printed nothing)" if self.full_auto
+                    else ""))
                 return
             # The code blew up, the operation was rolled back — there is
             # nothing new to show.
@@ -401,10 +580,12 @@ class ConversationController(QtCore.QObject):
 
         if not result.basarili:
             self._auto_repair(result)
-        elif result.cikti or getattr(result.dogrulama, "bulgular", None):
+        elif (self.full_auto or result.cikti
+              or getattr(result.dogrulama, "bulgular", None)):
             # A geometry finding goes back even if the code printed nothing:
             # the panel showed it to the user but the model never heard of it
-            # and planned its next step on a broken part.
+            # and planned its next step on a broken part. In full-auto every
+            # result goes back: a silent step would end the job there.
             self._send_output(result)
 
     def _send_output(self, result) -> None:
@@ -432,8 +613,8 @@ class ConversationController(QtCore.QObject):
             left open.
 
         Now the success path is fed too; both of those patterns are
-        unnecessary. No loop risk: every turn starts with the user pressing
-        Run, it never chains on its own.
+        unnecessary. No loop risk with Run: every turn starts with the user
+        pressing it. Full-auto does chain, on purpose; _AUTO_LIMIT ends it.
         """
         if self.mesgul_mu():
             return
@@ -605,8 +786,8 @@ class ConversationController(QtCore.QObject):
         self.gunluk.sistem(f"REDO: {top}")
         return True, top
 
-    def _ai_undo(self) -> None:
-        """Carries out the model's GERI-AL request.
+    def _ai_undo(self) -> bool:
+        """Carries out the model's GERI-AL request. True: it was undone.
 
         MEASURED (LOG/2026-08-20_baa70fa4.txt) — the absence of this feature
         caused three separate losses:
@@ -630,13 +811,13 @@ class ConversationController(QtCore.QObject):
                             f"The AI asked to undo {_UNDO_LIMIT} times in a "
                             "row; stopped. You can tell it where to go "
                             "back to.")
-            return
+            return False
 
         done, note = self.geri_al(ai_mi=True)
         if done:
             self._undo_turns += 1
             self.mesaj.emit("sistem", f"AI undid: {note}")
-            return
+            return True
 
         # FAILED. The model THINKS its request was carried out and will
         # build its next step on that assumption — measured loss #3
@@ -652,6 +833,7 @@ class ConversationController(QtCore.QObject):
             "Either ask the user in one sentence what they want, or give "
             "a step that continues from the current state.",
             kullanici_mi=False)
+        return False
 
     def sonucu_gonder(self, sonuc, kullanici_mi: bool = True) -> None:
         """Sends an execution result (output and console warnings included) to the model.
@@ -757,11 +939,13 @@ class ConversationController(QtCore.QObject):
         # Undoing comes BEFORE the code cards. The same reply can hold both
         # "undo that" and the corrected code; when the user presses Run the
         # document must be at the right point.
-        if undo_requested:
-            self._ai_undo()
+        undone = self._ai_undo() if undo_requested else False
 
         for block in found:
             self.oneri.emit(block)
+        # Code that came with a REFUSED undo was written for a state the
+        # document is not in; full-auto must not run it.
+        self._waiting = [] if undo_requested and not undone else list(found)
 
         self.gunluk.oturum_ac(result.oturum or self.transport.oturum, result.model)
         # SPENDING and CONTEXT go into the log separately; folding both
@@ -782,6 +966,16 @@ class ConversationController(QtCore.QObject):
                 self._visual_pending = True
             else:
                 self._send_visual()
+
+        if self.full_auto:
+            if undone and not found:
+                # With Run the user picks it up from here; nobody would now.
+                self.gonder(
+                    "Your undo was carried out; the document below is the "
+                    "state after it. Give the corrected step now, or say in "
+                    "one line that the job is finished.", kullanici_mi=False)
+            else:
+                self._auto_timer.start(0)
 
     # -- visual check ------------------------------------------------------
 
