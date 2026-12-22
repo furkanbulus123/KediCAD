@@ -199,7 +199,12 @@ except Exception:
 yaz("5d) veri paylasim izni ve CLI yalitimi")
 try:
     from kedicad import config as _ayar, izin as _izin
-    _onceki = _ayar.metin("Consent")
+    # Bellekte: test kullanicinin gercek iznini silmesin, sectigi modelden
+    # (Sol secilince "Anthropic" beklentisi dusuyordu) etkilenmesin.
+    _onceki = (_ayar.metin, _ayar.yaz)
+    _ayarlar = {}
+    _ayar.metin = lambda ad: _ayarlar.get(ad, "")
+    _ayar.yaz = lambda ad, d: _ayarlar.__setitem__(ad, d)
     try:
         kontrol("izin varsayilani BOS (verilmemis)",
                 _ayar.VARSAYILAN.get("Consent") == "")
@@ -263,9 +268,125 @@ try:
         kontrol("ekran goruntusu klasoru eklentinin icinde",
                 _gd.startswith(str(_ayar.eklenti_dizini())), _gd)
     finally:
-        _ayar.yaz("Consent", _onceki)
+        _ayar.metin, _ayar.yaz = _onceki
 except Exception:
     kontrol("izin / yalitim", False, traceback.format_exc(limit=4))
+
+# Codex, Claude gibi: kullanicinin ~/.codex kurulumu (AGENTS.md, ayarlar) KediCAD
+# sohbetine girmez. Kendi klasoru ve tek seferlik girisi var (transport/codex.py).
+yaz("5d2) Codex yalitimi ve tek seferlik giris")
+try:
+    import json as _json
+    from kedicad import config as _ayar, izin as _izin
+    from kedicad.transport import codex as _cx
+    _depo = {"Model": "gpt-6.2-sol"}          # GERCEK ayarlara yazilmasin
+    _asil = (_ayar.metin, _ayar.yaz)
+    _ayar.metin = lambda ad: _depo.get(ad, "")
+    _ayar.yaz = lambda ad, d: _depo.__setitem__(ad, d)
+    try:
+        _izin.ver()
+        _soru = _izin.soru_metni()
+        kontrol("izin metni: OpenAI, kendi girisi, kisisel ayar gitmiyor",
+                "OpenAI" in _soru and "own Codex sign-in" in _soru
+                and "personal Codex instructions" in _soru, _soru[-600:])
+
+        class _Tur:
+            """Codex sunucusunu taklit eder; surec baslamaz."""
+
+            def __init__(self, thread=""):
+                self.t = t = _cx.CodexTransport()
+                if thread:
+                    t.oturumu_surdur("x-codex-" + thread)
+                self.giden, self.biten, self.adres, self.acilis = [], [], [], []
+                t._proc.girdi_yaz = lambda s: self.giden.append(_json.loads(s))
+                t._proc.calisiyor_mu = lambda: False
+                t._proc.baslat = lambda *a: self.acilis.append(a)
+                t.tur_bitti.connect(self.biten.append)
+                t.giris_gerekli.connect(self.adres.append)
+                t.tur_gonder("merhaba")
+                self.yanit({})                                # initialize
+
+            def yanit(self, sonuc):
+                self.t._satir(_json.dumps({"id": self.t._sira, "result": sonuc}))
+
+            def olay(self, metod, **p):
+                self.t._satir(_json.dumps({"method": metod, "params": p}))
+
+            def metodlar(self):
+                return [g["method"] for g in self.giden]
+
+        _k = _Tur()
+        _ev = _k.t._proc._ortam().value("CODEX_HOME")
+        kontrol("CODEX_HOME KediCAD'in kendi klasoru",
+                _ev == str(_ayar.codex_dizini()) and os.path.isdir(_ev)
+                and os.path.normcase(_ev) != os.path.normcase(
+                    os.path.join(os.path.expanduser("~"), ".codex")), _ev)
+        _argv = _k.acilis[0][1]
+        kontrol("tehlikeli araclar kapali (varsayilanda ACIK olanlar dahil)",
+                all("features.%s=false" % a in _argv for a in (
+                    "shell_tool", "browser_use", "computer_use", "plugins",
+                    "apps", "view_image")), _argv)
+        kontrol("Codex telemetrisi kapali",
+                "analytics.enabled=false" in _argv
+                and "feedback.enabled=false" in _argv)
+
+        _k.yanit({"account": None, "requiresOpenaiAuth": True})
+        _k.yanit({"type": "chatgpt", "loginId": "L1", "authUrl": "https://a/b"})
+        kontrol("giris yoksa sayfa isteniyor, mesaj bekliyor",
+                _k.adres == ["https://a/b"] and not _k.biten
+                and "thread/start" not in _k.metodlar(), _k.metodlar())
+        _k.olay("account/login/completed", loginId="BASKA", success=True)
+        kontrol("baska bir girisin haberi sayilmiyor",
+                "thread/start" not in _k.metodlar())
+        _k.olay("account/login/completed", loginId="L1", success=True)
+        _k.yanit({"thread": {"id": "T1"}})
+        kontrol("giris bitince mesaj KENDILIGINDEN gidiyor",
+                _k.metodlar()[-1] == "turn/start"
+                and _k.giden[-1]["params"]["input"][0]["text"] == "merhaba",
+                _k.metodlar())
+        kontrol("giristen sonra sessizlik suresi eski haline dondu",
+                _k.t._saat.interval() == _ayar.zaman_asimi() * 1000,
+                _k.t._saat.interval())
+        _k.yanit({"turn": {"id": "U1"}})
+        _k.olay("turn/completed", threadId="T1", turn={
+            "id": "U1", "status": "failed",
+            "error": {"message": "401", "codexErrorInfo": "unauthorized"}})
+        kontrol("suresi dolan giris acikca soyleniyor",
+                "expired" in _k.biten[0].aciklama, _k.biten[0].aciklama)
+        _k.t.tur_gonder("tekrar")
+        _k.yanit({})
+        _k.yanit({"account": {"type": "chatgpt"}, "requiresOpenaiAuth": True})
+        kontrol("sonraki mesaj yeniden giris istiyor",
+                _k.metodlar()[-1] == "account/login/start", _k.metodlar())
+        _k.t.iptal()
+
+        _k = _Tur()
+        _k.yanit({"account": {"type": "chatgpt"}, "requiresOpenaiAuth": True})
+        kontrol("giris varsa hic sorulmuyor",
+                _k.metodlar()[-1] == "thread/start" and not _k.adres,
+                _k.metodlar())
+        _k.t.iptal()
+
+        _k = _Tur()
+        _k.yanit({"account": None, "requiresOpenaiAuth": True})
+        _k.yanit({"type": "chatgpt", "loginId": "L2", "authUrl": "https://a/b"})
+        _k.olay("account/login/completed", loginId="L2", success=False,
+                error="denied")
+        kontrol("basarisiz giris turu sebebiyle bitiriyor",
+                "sign-in was not completed" in _k.biten[0].aciklama
+                and not _k.t.mesgul_mu(), _k.biten[0].aciklama)
+
+        _k = _Tur(thread="ESKI")
+        _k.yanit({"account": {}, "requiresOpenaiAuth": False})
+        _k.t._satir(_json.dumps({"id": _k.t._sira, "error": {
+            "message": "no rollout found"}}))
+        kontrol("eski Codex sohbeti: ne yapilacagi soyleniyor",
+                "Start a new chat" in _k.biten[0].aciklama,
+                _k.biten[0].aciklama)
+    finally:
+        _ayar.metin, _ayar.yaz = _asil
+except Exception:
+    kontrol("codex yalitimi", False, traceback.format_exc(limit=4))
 
 yaz("5e) kullanici verisi eklenti klasorunun DISINDA (guncelleme silmesin)")
 try:
