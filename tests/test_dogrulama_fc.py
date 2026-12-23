@@ -891,6 +891,48 @@ _hb.removeObject(_bozuk)
 _hd.removeObject("ProfilsizPad")
 _hd.recompute()
 
+# Olculen (6204 -> 6205, 2026-12-23): kafesi kesen Part::Cut hesaplanamadi,
+# eski sekliyle kaldi; Body disinda oldugu icin AI'a hicbir sey soylenmedi.
+bolum("govde DISINDAKI bozuk ozellik de soyleniyor")
+from kedicad.execution.executor import CodeExecutor as _CE
+_pd = App.newDocument("PartBozuk")
+_pd.UndoMode = 1
+App.setActiveDocument(_pd.Name)
+_pe = _CE()
+_pe.oturumu_ayarla("partbozuk")
+_ps = _pe.calistir(
+    "k = doc.addObject('Part::Box', 'Kutu')\n"
+    "k.Length = k.Width = k.Height = 20\ndoc.recompute()\n"
+    "f = doc.addObject('Part::Fillet', 'Radyus')\n"
+    "f.Base = k; f.Edges = [(1, 8.0, 8.0)]\ndoc.recompute()", "kur")
+kontrol("saglam kurulumda 'feature failed' yok", _ps.basarili and not any(
+    b.tur == "feature failed" for b in _ps.dogrulama.bulgular), _ps.ozet)
+_ps = _pe.calistir("k = doc.getObject('Kutu'); k.Length = 5; k.Width = 5\n"
+                   "doc.recompute()", "girdiyi kucult")
+_pb = [b for b in _ps.dogrulama.bulgular if b.tur == "feature failed"]
+kontrol("yalniz girdisi degisen bozuk Part ozelligi bulgu",
+        [b.nesne for b in _pb] == ["Radyus"], [str(b) for b in _pb])
+kontrol("eski seklin gorundugunu soyluyor",
+        _pb and "BEFORE the failure" in str(_pb[0]), [str(b) for b in _pb])
+kontrol("AI'a giden metinde var", "Radyus: feature failed"
+        in _ps.modele_metin(), _ps.modele_metin()[:600])
+_ps = _pe.calistir("doc.addObject('Part::Box', 'Baska')", "ilgisiz adim")
+kontrol("sonraki adimda YENI bulgu degil, tek satir", not any(
+    b.tur == "feature failed" for b in _ps.dogrulama.bulgular) and any(
+    "still failed" in o and "Radyus" in o for o in _ps.dogrulama.olcumler),
+    _ps.dogrulama.olcumler)
+App.closeDocument(_pd.Name)
+App.setActiveDocument(_hd.Name)
+
+bolum("parmak izi SIMETRIK degisikligi goruyor")
+def _oluklu(w):
+    return Part.makeBox(20, 20, 10, App.Vector(-10, -10, 0)).cut(
+        Part.makeBox(w, 30, 10, App.Vector(-w / 2, -15, 6)))
+kontrol("oluk iki yana esit genisleyince iz degisiyor",
+        dg._parmak_izi(_oluklu(4)) != dg._parmak_izi(_oluklu(8)))
+kontrol("ayni sekil ayni iz",
+        dg._parmak_izi(_oluklu(4)) == dg._parmak_izi(_oluklu(4)))
+
 bolum("AG KONTROLU — kusur ADIMINDA ve bir kez")
 # Olculen: kanat derzinin acik kenari ve rakamlarin kendini kesmesi olustugu
 # adimda gorulmedi; 15 blok sonra print_check'te cikti.
