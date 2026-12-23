@@ -29,41 +29,36 @@ through each other. KediCAD checks with numbers instead:
 ## Install
 
 1. In FreeCAD 1.1, open **Tools → Addon manager**, search for **KediCAD** and install it.
-2. Install and sign in to [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (Opus or Sonnet) or install [Codex CLI](https://developers.openai.com/codex/cli/) (Sol or Astra; KediCAD opens the sign-in page with your first message).
+2. Install [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and sign in (Opus, Sonnet), or install [Codex CLI](https://developers.openai.com/codex/cli/) (Sol, Astra; KediCAD opens the sign-in page with your first message).
 3. Restart FreeCAD and pick **KediCAD** from the workbench list.
+
+![The cat icon in the FreeCAD toolbar](docs/where_to_find.png)
+
+## Use
 
 Pick a model and effort level in the panel, then ask for a change.
 
 > *"Add four M3 mounting holes, 5 mm from each corner."*
 
-To point at something, select a face or edge and press **@ Selection**.
-
-To show it a photo, sketch or spec, press the paperclip, paste with `Ctrl+V`, or
-drop the file on the panel (images, `.txt`, `.md`, `.csv`).
-
-Don't want to press **Run** at every step? Turn on **Full-auto** next to the
-paperclip and the AI works until the job is done. Nobody reads the code before it
-runs then, so don't use it on files you don't trust.
-
-Want the cat in every workbench? Turn on **KediCAD → Show KediCAD button in every workbench**.
-
-![The cat icon in the FreeCAD toolbar](docs/where_to_find.png)
+- **Point at something:** select a face or edge and press **@ Selection**.
+- **Show it a photo, sketch or spec:** press the paperclip, paste with `Ctrl+V`, or drop the file on the panel (images, `.txt`, `.md`, `.csv`).
+- **Let it run on its own:** turn on **Full-auto** and the AI works until the job is done. Nobody reads the code before it runs then, so don't use it on files you don't trust.
+- **Get the cat in every workbench:** turn on **KediCAD → Show KediCAD button in every workbench**.
 
 ## Good to know
 
-- KediCAD asks before sharing data with each provider. [See what gets sent](PRIVACY.md).
 - KediCAD is free. Your AI provider may charge for usage.
-- **Backups:** your document is copied before the first AI change. Find the copies in **KediCAD → Backups...**
+- It asks before sharing data with each provider. [See what gets sent](PRIVACY.md).
+- Your document is copied before the first AI change. Find the copies in **KediCAD → Backups...**
 
-## Testers and contributors wanted
+## Help out
 
 **Testing helps the most, and you don't need to write code.** Try KediCAD on a
 real part and [tell me](https://github.com/furkanbulus123/KediCAD/issues) what
-went well and what broke. The chat log helps a lot
-(**History** button). It contains your file names, so look through it before sharing.
+broke. The chat log helps a lot (**History** button), but it contains your file
+names, so look through it before sharing.
 
-**Pull requests are welcome too**, big or small. Linux and macOS support is the
-most wanted one. Start with [CONTRIBUTING](CONTRIBUTING.md) and
-[ARCHITECTURE](ARCHITECTURE.md).
+Pull requests are welcome too, Linux and macOS support most of all. Start with
+[CONTRIBUTING](CONTRIBUTING.md).
 
 [MIT](LICENSE) license.

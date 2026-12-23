@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from PySide import QtCore, QtGui, QtWidgets
 
+from . import renk
+
 
 class SaranSatir(QtWidgets.QLayout):
     """A horizontal row — moves an item that DOES NOT FIT to THE NEXT LINE, never clips it.
@@ -134,7 +136,7 @@ class CodeCard(QtWidgets.QFrame):
         # NO addStretch — SaranSatir does not stretch, it lays out from the left.
         if not blok.guvenilir:
             rozet = QtWidgets.QLabel("format not verified")
-            rozet.setStyleSheet("color:#a06000;")
+            renk.ton_ver(rozet, "uyari")
             rozet.setToolTip(
                 "The model did not use the `freecad-python` tag.\n"
                 "The code can still run, but read it first.")
@@ -221,7 +223,7 @@ class CodeCard(QtWidgets.QFrame):
     def _yuksekligi_ayarla(self) -> None:
         satir = max(self._EN_AZ_SATIR,
                     min(self._EN_COK_SATIR, self._gorunen_satir()))
-        yukseklik = int(QtGui.QFontMetrics(self.kod.font()).lineSpacing() * satir + 14)
+        yukseklik = int(QtGui.QFontMetrics(self.kod.font()).lineSpacing() * satir + 16)
         self.kod.setFixedHeight(yukseklik)
 
     def resizeEvent(self, olay):
@@ -281,15 +283,14 @@ class CodeCard(QtWidgets.QFrame):
         # lets it through this time.
         if getattr(sonuc, "engellendi", False):
             self.durum.setText("blocked — the same code just ran")
-            self.durum.setStyleSheet("color:#a06000;")
+            renk.ton_ver(self.durum, "uyari")
             self.setToolTip(sonuc.hata_izi)
             return
 
         self._sonuc = sonuc
         self.btn_calistir.setText("Run again")
         self.durum.setText(sonuc.ozet)
-        self.durum.setStyleSheet(
-            "color:#0a7a26;" if sonuc.basarili else "color:#b00020;")
+        renk.ton_ver(self.durum, "tamam" if sonuc.basarili else "hata")
         self.btn_hata.setVisible(not sonuc.basarili)
 
         # If the console has orange/red lines or the code printed something,
@@ -302,7 +303,7 @@ class CodeCard(QtWidgets.QFrame):
         if konsol:
             self.btn_sonuc.setText(
                 f"Send warnings to AI ({len(konsol) + len(sonuc.uyarilar)})")
-            self.durum.setStyleSheet("color:#a06000;")   # orange: attention
+            renk.ton_ver(self.durum, "uyari")   # orange: attention
 
         if not sonuc.basarili:
             self.setToolTip(sonuc.hata_izi)

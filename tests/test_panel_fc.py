@@ -968,6 +968,230 @@ except Exception as e:                                           # noqa: BLE001
     except Exception:
         pass
     atla("tema stil sayfasi", str(e)[:150])
+# ------------------------------------------------------------- koyu tema
+bolum("yazilar koyu ve acik temada okunuyor")
+# OLCULEN HATA (gercek FreeCAD 1.1, "FreeCAD Dark"): renkler acik temaya gore
+# sabit yaziliydi; AI yazisi #2d2d2d, zemin #191919 -> kontrast 1.3.
+# Ayni panel acikken tema degistiriliyor: renkler onunla gitmeli.
+try:
+    import types
+
+    def _parlaklik(c):
+        def f(v):
+            return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+        return 0.2126 * f(c.redF()) + 0.7152 * f(c.greenF()) + 0.0722 * f(c.blueF())
+
+    def _kontrast(a, b):
+        a, b = sorted((_parlaklik(QtGui.QColor(a)), _parlaklik(QtGui.QColor(b))))
+        return (b + 0.05) / (a + 0.05)
+
+    _eski_ss = app.styleSheet()
+    _temalar = {"koyu": ("#ffffff", "#191919"), "acik": ("#000000", "#f0f0f0")}
+
+    def _tema_koy(ad):
+        app.setStyleSheet("QWidget { color: %s; background-color: %s; }"
+                          % _temalar[ad])
+        for _ in range(5):
+            app.processEvents()
+
+    _tema_koy("koyu")
+    _p9 = _dock.KediCADPanel()
+    _p9.show()
+    for _rol in ("user", "ai", "sistem"):
+        _p9.mesaj_ekle(_rol, "rol " + _rol)
+    for _ad, _basarili, _konsol, _guvenilir in (
+            ("tamam", True, [], True), ("hata", False, [], True),
+            ("uyari", True, ["w"], False)):
+        _p9.kart_ekle(types.SimpleNamespace(
+            kod="x = 1", baslik="kart", guvenilir=_guvenilir))
+        _p9._kartlar[-1].sonucu_goster(types.SimpleNamespace(
+            basarili=_basarili, ozet="ozet " + _ad, hata_izi="x", cikti="",
+            konsol_hata=[], konsol_uyari=_konsol, uyarilar=[],
+            engellendi=False))
+    _p9._ilerlemeyi_baslat()
+    _p9.bilgi.setText("bilgi satiri")
+
+    for _tema_ad in ("koyu", "acik", "koyu"):
+        _tema_koy(_tema_ad)
+        _olculen = {}
+        for _w in _p9.findChildren(_dock.SaranEtiket):
+            _olculen[_w.text()[:20]] = _w.palette().color(QtGui.QPalette.Text)
+        for _w in _p9.findChildren(QtWidgets.QLabel):
+            if _w.text():
+                _olculen[_w.text()[:20]] = _w.palette().color(
+                    QtGui.QPalette.WindowText)
+        _kotu = ["%s %s %.1f" % (a, c.name(), _kontrast(c, _temalar[_tema_ad][1]))
+                 for a, c in _olculen.items()
+                 if _kontrast(c, _temalar[_tema_ad][1]) < 4.5]
+        kontrol("%s tema: %d yazinin hepsi okunuyor (kontrast >= 4.5)"
+                % (_tema_ad, len(_olculen)),
+                len(_olculen) >= 9 and not _kotu, _kotu)
+    _p9._ilerlemeyi_durdur()
+    _p9.close()
+except Exception as e:                                           # noqa: BLE001
+    kontrol("koyu/acik tema", False, str(e)[:200])
+finally:
+    app.setStyleSheet(_eski_ss)
+
+# ------------------------------------------------------ harflerin alti kesik
+bolum("tema ic boslugu yazinin altini KESMEZ")
+# OLCULEN HATA (gercek FreeCAD 1.1, "FreeCAD Dark"): tema yazi kutularina ust
+# ve alt 2'ser piksel ic bosluk veriyor. Yukseklik hesabi bunu saymiyordu:
+# 16 piksellik satira 14 piksel kaliyor, g/j/p/y harflerinin alti kesiliyordu.
+try:
+    app.setStyleSheet(
+        "QTextEdit, QPlainTextEdit { padding: 2px 4px; border: 1px solid #555; }"
+        "QTextEdit:focus { border: 1px solid #0af; }")
+    _p11 = _dock.KediCADPanel()
+    _p11.resize(320, 700)
+    _p11.show()
+    for _rol in ("user", "ai", "sistem"):
+        _p11.mesaj_ekle(_rol, "gjpqy " + _rol)
+    _p11.mesaj_ekle("ai", "iki satir\ngjpqy")
+    _p11.mesaj_ekle("ai", "gjpqy uzun metin " * 20)
+    _p11.kart_ekle(types.SimpleNamespace(
+        kod="g = 1\ny = 2\nfor p in q:\n    j(p)", baslik="k", guvenilir=True))
+    _p11._ilerlemeyi_baslat()
+
+    # Ic kaydirma payi da 0 olmali: sarma degisince Qt eski yuksekligin payini
+    # sakliyordu, fareyle secim yapinca yazi kutunun disina kayiyordu.
+    for _gen in (320, 700, 380):
+        _p11.resize(_gen, 700)
+        for _ in range(10):
+            app.processEvents()
+        _kutular = _p11.findChildren(_dock.SaranEtiket)
+        _kesik = ["%s: yazi %.0f, yer %d, kayma %d"
+                  % (w.text()[:12], w.document().size().height(),
+                     w.viewport().height(), w.verticalScrollBar().maximum())
+                  for w in _kutular
+                  if w.document().size().height() > w.viewport().height()
+                  or w.verticalScrollBar().maximum() > 0]
+        kontrol("panel %d px: %d yazi kutusunda kesilen/kayan satir yok"
+                % (_gen, len(_kutular)),
+                len(_kutular) >= 6 and not _kesik, _kesik)
+    _kod11 = _p11._kartlar[-1].kod
+    kontrol("kisa kod kutusu kendi icinde kaymiyor",
+            _kod11.verticalScrollBar().maximum() == 0,
+            _kod11.verticalScrollBar().maximum())
+    _p11._ilerlemeyi_durdur()
+    _p11.close()
+except Exception as e:                                           # noqa: BLE001
+    kontrol("tema ic boslugu", False, str(e)[:200])
+finally:
+    app.setStyleSheet(_eski_ss)
+
+# ------------------------------------------------- akarken yukari kaydirma
+bolum("AI yazarken / kod calisirken yukari kaydirinca geri ITMIYOR")
+# Kullanicinin sikayeti (2026-12-23): "kod parcalari calisirken ve yazilirken
+# yukariya dogru scroll edemiyoruz, geri asagi itiyor kendi kendine".
+# Sebep: her parcada kosulsuz en alta gidiliyordu. Gercek tekerlek olayi
+# gonderiliyor, cunku ayrim "kim kaydirdi": kullanici mi, icerik mi.
+try:
+    import types
+
+    from PySide6 import QtTest
+
+    _p10 = _dock.KediCADPanel()
+    _p10.resize(400, 500)
+    _p10.show()
+    _cb = _p10.kaydirma.verticalScrollBar()
+
+    def _bekle10():
+        for _ in range(6):
+            app.processEvents()
+
+    def _tekerlek(aci):
+        # sendEvent DEGIL: Qt elle uretilen tekerlek olayini ust widget'a
+        # iletmiyor (olculdu). QTest gercek farenin yolundan gonderiyor;
+        # burada imlec, gorunen bir mesajin ustunde.
+        for w in _p10.findChildren(_dock.SaranEtiket):
+            alan = w.viewport().visibleRegion().boundingRect()
+            if not alan.isEmpty():
+                break
+        QtTest.QTest.wheelEvent(
+            _p10.windowHandle(),
+            QtCore.QPointF(w.viewport().mapTo(_p10, alan.center())),
+            QtCore.QPoint(0, aci))
+        _bekle10()
+
+    def _dipte():
+        return _cb.maximum() > 0 and _cb.value() == _cb.maximum()
+
+    def _dibe_in():
+        for _ in range(50):          # bir olay en fazla bir sayfa kaydiriyor
+            if _dipte():
+                break
+            _tekerlek(-1200)
+
+    def _tur():
+        """Bir AI turu; her adimdan sonraki kaydirma konumlari."""
+        yerler = []
+
+        def adim(is_, *a):
+            is_(*a)
+            _bekle10()
+            yerler.append(_cb.value())
+
+        adim(_p10._ilerlemeyi_baslat)
+        for i in range(4):
+            adim(_p10._dusunce_parcasi, "dusunuyor %d\n" % i)
+        for i in range(6):
+            adim(_p10._akis_parcasi, "aciklama satiri %d\n" % i)
+        adim(_p10._akis_parcasi, "```freecad-python\n")
+        for i in range(6):
+            adim(_p10._akis_parcasi, "x%d = %d\n" % (i, i))
+
+        def bitir():
+            _p10._akis_bitti()
+            _p10.mesaj_ekle("ai", "aciklama satiri\n" * 6)
+            _p10.kart_ekle(types.SimpleNamespace(
+                kod="x = 1\n" * 8, baslik="kart", guvenilir=True))
+            _p10._ilerlemeyi_durdur()
+
+        adim(bitir)
+        adim(_p10._kartlar[-1].basladi)
+        adim(_p10._kartlar[-1].sonucu_goster, types.SimpleNamespace(
+            basarili=True, ozet="ok", hata_izi="", cikti="x", konsol_hata=[],
+            konsol_uyari=["w"], uyarilar=[], engellendi=False))
+        for i in range(4):
+            adim(_p10.mesaj_ekle, "sistem", "cikti %d" % i)
+        return yerler
+
+    for _i in range(30):
+        _p10.mesaj_ekle("ai", "eski mesaj %d" % _i)
+    _bekle10()
+    kontrol("dipteyken yeni mesaji takip ediyor", _dipte(),
+            (_cb.value(), _cb.maximum()))
+    _tur()
+    kontrol("dipteyken butun turu takip ediyor", _dipte(),
+            (_cb.value(), _cb.maximum()))
+
+    for _ad, _aci in (("tekerlek", 360), ("dokunmatik yuzey, az", 20)):
+        _dibe_in()
+        _tekerlek(_aci)
+        _v = _cb.value()
+        kontrol("ON KABUL (%s): yukari cikti" % _ad, 0 < _v < _cb.maximum(),
+                (_v, _cb.maximum()))
+        _yerler = _tur()
+        kontrol("%s: tur boyunca yerinden OYNAMADI" % _ad,
+                set(_yerler) == {_v}, (_v, _yerler))
+
+    _dibe_in()
+    kontrol("dibe inince", _dipte(), (_cb.value(), _cb.maximum()))
+    _p10.mesaj_ekle("ai", "yeni\n" * 5)
+    _bekle10()
+    kontrol("... takip yeniden basliyor", _dipte(),
+            (_cb.value(), _cb.maximum()))
+
+    _tekerlek(360)
+    _p10.mesaj_ekle("user", "benim mesajim")
+    _bekle10()
+    kontrol("kullanici mesaj gonderince dibe gidiyor", _dipte(),
+            (_cb.value(), _cb.maximum()))
+    _p10.close()
+except Exception as e:                                           # noqa: BLE001
+    kontrol("yukari kaydirma", False, str(e)[:200])
+
 # ------------------------------------------------------- Codex giris bekleme
 bolum("Codex girisi beklenirken 'istek cok buyuk' denmiyor")
 try:

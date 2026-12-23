@@ -1,11 +1,11 @@
 # Architecture
 
 KediCAD is a pure-Python FreeCAD 1.1 addon. The panel talks to the Claude Code
-CLI; code the model writes runs inside the live FreeCAD document.
+or Codex CLI; code the model writes runs inside the live FreeCAD document.
 
 ```
 InitGui.py  ->  kedicad/ui/dock.py  ->  kedicad/conversation.py
-                                         |-> kedicad/transport/   (claude.exe, stream-json)
+                                         |-> kedicad/transport/   (Claude Code or Codex CLI)
                                          |-> kedicad/execution/   (run, verify, measure)
                                          '-> kedicad/context/     (document -> text)
 ```

@@ -5,13 +5,11 @@ __pycache__/
 workspace/.claude/
 workspace/*.log
 
-# Chat logs - run output, they keep growing and carry personal content.
-# The user reads them from the folder (right-click in the panel -> LOG folder).
-# NONE of them are in the public repo: the LOG/... references in MANTIK.md
-# point to the developer's own logs.
+# Chat logs: personal content, never in the repo.
 LOG/
 
 # Personal development notes — not for the public repo.
+tanitim_fikirleri.txt
 log_incelemesi*.txt
 report.txt
 caddy_gelisim.txt

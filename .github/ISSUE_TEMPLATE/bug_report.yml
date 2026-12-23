@@ -14,7 +14,7 @@ body:
     attributes:
       label: Chat log excerpt
       description: >
-        The relevant part of the log from the LOG/ folder (right-click in the panel).
+        The relevant part of the log. Press the History button in the panel, then Open folder.
         Please remove anything personal before pasting.
       render: text
   - type: input
@@ -27,7 +27,7 @@ body:
   - type: input
     id: claude
     attributes:
-      label: Claude Code version (claude --version)
+      label: Claude Code or Codex version (claude --version / codex --version)
   - type: input
     id: os
     attributes:

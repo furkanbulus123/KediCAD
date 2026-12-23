@@ -11,6 +11,7 @@ every call.
 
 from __future__ import annotations
 
+import math
 import os
 import time
 
@@ -19,6 +20,7 @@ from PySide import QtCore, QtGui, QtWidgets
 from .. import config, izin, kayitlar, locate, log
 from ..context import serializer
 from ..conversation import ConversationController, _short_num
+from . import renk
 from .code_card import CodeCard
 from .ek_seridi import EkSeridi, MesajKutusu, birakilabilir
 
@@ -121,11 +123,8 @@ def _yuksekligi_esitle(dugmeler, olcutler) -> int:
     return h
 
 
-_RENK = {
-    "user": "#1a5fb4",
-    "ai": "#2d2d2d",
-    "sistem": "#a05000",
-}
+# Role -> tone (see renk). The AI's text has none: it uses the theme's colour.
+_TON = {"user": "user", "sistem": "uyari"}
 
 
 class SaranEtiket(QtWidgets.QTextEdit):
@@ -171,8 +170,6 @@ class SaranEtiket(QtWidgets.QTextEdit):
 
         self.setSizePolicy(QtWidgets.QSizePolicy.Ignored,
                            QtWidgets.QSizePolicy.Fixed)
-        self._renk = "#2d2d2d"
-        self._italik = False
         self._bicimle()
         self.setText(metin)
 
@@ -185,23 +182,24 @@ class SaranEtiket(QtWidgets.QTextEdit):
         self.setPlainText(metin or "")
         self._yuksekligi_ayarla()
 
-    def bicim_ver(self, renk: str = "", italik: bool | None = None,
+    def bicim_ver(self, ton: str = "", italik: bool = False,
                   kalin: bool = False) -> None:
-        if renk:
-            self._renk = renk
-        if italik is not None:
-            self._italik = italik
         if kalin:
             f = self.font()
             f.setBold(True)
             self.setFont(f)
-        self._bicimle()
+        self._bicimle(italik)
+        renk.ton_ver(self, ton)
         self._yuksekligi_ayarla()
 
-    def _bicimle(self) -> None:
+    def _bicimle(self, italik: bool = False) -> None:
+        # No colour here: it would win over the tone and the theme.
+        # The padding IS here: FreeCAD's theme adds 2px above and below the
+        # text, and the height below does not count it - the bottom of
+        # letters like "g" was cut off.
         self.setStyleSheet(
-            f"QTextEdit{{color:{self._renk};background:transparent;border:0;"
-            + ("font-style:italic;" if self._italik else "")
+            "QTextEdit{background:transparent;border:0;padding:0 4px;"
+            + ("font-style:italic;" if italik else "")
             + "}")
 
     # -- height ------------------------------------------------------------
@@ -215,8 +213,11 @@ class SaranEtiket(QtWidgets.QTextEdit):
         """
         d = self.document()
         d.setTextWidth(max(1, self.viewport().width()))
-        h = int(d.size().height())
+        h = math.ceil(d.size().height())
         self.setFixedHeight(max(h, self.fontMetrics().lineSpacing()) + 2)
+        # Qt keeps the scroll range of the OLD height when the wrapping
+        # changes; selecting text then slid it out of the box.
+        self.verticalScrollBar().setRange(0, 0)
 
     def resizeEvent(self, olay):
         super().resizeEvent(olay)
@@ -237,8 +238,13 @@ class SaranEtiket(QtWidgets.QTextEdit):
 
 
 class KediCADPanel(QtWidgets.QWidget):
+    _tema_saati = None      # changeEvent can come before __init__ is done
+
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
+        self._tema_saati = QtCore.QTimer(self)
+        self._tema_saati.setSingleShot(True)
+        self._tema_saati.timeout.connect(self._temaya_uy)
         self.ctl = ConversationController(self)
         self._kartlar: list[CodeCard] = []
         self._bekleyen: CodeCard | None = None
@@ -271,7 +277,7 @@ class KediCADPanel(QtWidgets.QWidget):
         d.addLayout(self._giris_alani())
 
         self.bilgi = QtWidgets.QLabel("")
-        self.bilgi.setStyleSheet("color:#666;")
+        renk.ton_ver(self.bilgi, "soluk")
         d.addWidget(self.bilgi)
 
         self.ctl.mesaj.connect(self.mesaj_ekle)
@@ -315,6 +321,27 @@ class KediCADPanel(QtWidgets.QWidget):
             isit()
         except Exception as e:                                   # noqa: BLE001
             log.ayik(f"warm-up failed: {e}")
+
+    # -- theme -------------------------------------------------------------
+
+    def _temaya_uy(self) -> None:
+        """Text colours follow FreeCAD's theme, also when it is switched later."""
+        stil = renk.stil(self)
+        if stil != self.styleSheet():
+            self.setStyleSheet(stil)
+
+    def showEvent(self, olay):
+        super().showEvent(olay)
+        self._temaya_uy()      # the theme reaches the palette with the first show
+
+    def changeEvent(self, olay):
+        super().changeEvent(olay)
+        # LATER, not here: while Qt applies a style sheet the palette is back
+        # at its light default for a moment. Reacting to that set the light
+        # colours, which sent this event again, and FreeCAD crashed.
+        if self._tema_saati is not None and olay.type() in (
+                QtCore.QEvent.StyleChange, QtCore.QEvent.PaletteChange):
+            self._tema_saati.start(0)
 
     def closeEvent(self, olay):
         # The persistent process now stays up between turns; leaving it
@@ -591,6 +618,15 @@ class KediCADPanel(QtWidgets.QWidget):
         self.akis.setSpacing(8)
         self.akis.addStretch(1)
         self.kaydirma.setWidget(ic)
+
+        # FOLLOW THE BOTTOM ONLY WHILE THE USER IS THERE. It used to jump down
+        # with every streamed chunk, so while the AI was writing or running
+        # code nobody could scroll up. actionTriggered comes only from the
+        # user (wheel, drag, keys), never from the content growing.
+        self._takip = True
+        cubuk = self.kaydirma.verticalScrollBar()
+        cubuk.actionTriggered.connect(self._kullanici_kaydirdi)
+        cubuk.rangeChanged.connect(lambda *_: self._en_alta())
         return self.kaydirma
 
     def _giris_alani(self) -> QtWidgets.QHBoxLayout:
@@ -891,7 +927,7 @@ class KediCADPanel(QtWidgets.QWidget):
         self._dusunce_tk = 0
         if self._ilerleme is None:
             self._ilerleme = SaranEtiket("")
-            self._ilerleme.bicim_ver("#7a8794", italik=True)
+            self._ilerleme.bicim_ver("soluk", italik=True)
             self._ekle(self._ilerleme)
         self._tiklayici.start()
         self._ilerlemeyi_yaz()
@@ -906,7 +942,6 @@ class KediCADPanel(QtWidgets.QWidget):
     def _akis_basladi(self) -> None:
         self._canli_metin = ""
         self._canli = SaranEtiket("")
-        self._canli.bicim_ver(_RENK["ai"])
         self._ekle(self._canli)
 
     def _akis_parcasi(self, parca: str) -> None:
@@ -919,15 +954,13 @@ class KediCADPanel(QtWidgets.QWidget):
         if len(self._canli_metin.split("```")) > 1:
             gorunen += "\n… (writing code)"
         self._canli.setText(gorunen)
-        self._en_alta()
 
     def _dusunce_parcasi(self, parca: str) -> None:
         if self._dusunce is None:
             self._dusunce = SaranEtiket("")
-            self._dusunce.bicim_ver("#7a8794", italik=True)
+            self._dusunce.bicim_ver("soluk", italik=True)
             self._ekle(self._dusunce)
         self._dusunce.setText((self._dusunce.text() + parca)[-1500:])
-        self._en_alta()
 
     def _akis_bitti(self) -> None:
         for w in (self._canli, self._dusunce):
@@ -980,7 +1013,7 @@ class KediCADPanel(QtWidgets.QWidget):
                 # didn't the button work".
                 oge.setToolTip("This log has no session id — "
                                "it can be read but not resumed.")
-                oge.setForeground(QtGui.QColor("#888888"))
+                oge.setForeground(QtGui.QColor(renk.renk(self, "soluk")))
             liste.addItem(oge)
         if not kayit_listesi:
             liste.addItem(QtWidgets.QListWidgetItem("(no history)"))
@@ -1163,15 +1196,22 @@ class KediCADPanel(QtWidgets.QWidget):
 
     def _ekle(self, w: QtWidgets.QWidget) -> None:
         self.akis.insertWidget(self.akis.count() - 1, w)
-        QtCore.QTimer.singleShot(0, self._en_alta)
+
+    def _kullanici_kaydirdi(self, *_) -> None:
+        # sliderPosition, not value: value is updated after this signal.
+        cubuk = self.kaydirma.verticalScrollBar()
+        self._takip = cubuk.sliderPosition() >= cubuk.maximum()
 
     def _en_alta(self) -> None:
-        cubuk = self.kaydirma.verticalScrollBar()
-        cubuk.setValue(cubuk.maximum())
+        if self._takip:
+            cubuk = self.kaydirma.verticalScrollBar()
+            cubuk.setValue(cubuk.maximum())
 
     def mesaj_ekle(self, role: str, metin: str) -> None:
+        if role == "user":
+            self._takip = True      # they just sent it and want the answer
         e = SaranEtiket(metin)
-        e.bicim_ver(_RENK.get(role, "#2d2d2d"), kalin=(role == "user"))
+        e.bicim_ver(_TON.get(role, ""), kalin=(role == "user"))
         self._ekle(e)
 
     def kart_ekle(self, blok) -> None:
