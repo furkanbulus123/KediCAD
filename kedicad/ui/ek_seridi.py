@@ -226,6 +226,12 @@ class EkSeridi(QtWidgets.QScrollArea):
         # attachments were invisible (seen in a rendered panel).
         for i in range(self._sira.count() - 1):
             self._sira.itemAt(i).widget().show()
+        # The height comes BEFORE setVisible: showing lays out every parent
+        # up to the main window at once, and a strip never shown before is
+        # still Qt's default 480 px high. Measured: a 620 px main window grew
+        # to 773 px for that moment and did not shrink back, so in full
+        # screen the bottom of the panel went below the screen.
+        self._boyu_ayarla()
         self.setVisible(bool(self.ekler or self._klasor))
         self._boyu_ayarla()
 
