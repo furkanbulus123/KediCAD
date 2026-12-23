@@ -4,8 +4,6 @@
 
 > **Windows 10 / 11 only for now.** Linux and macOS are [on the list](https://github.com/furkanbulus123/KediCAD/issues/1).
 
-https://github.com/user-attachments/assets/2cfa3f8e-b67b-40ed-ae7c-c576d6d24644
-
 You draw something, ask for the next step, and keep drawing. It all happens in
 the same open document.
 
