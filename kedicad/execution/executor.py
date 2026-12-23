@@ -768,6 +768,7 @@ class CodeExecutor:
             yedek_yolu = ""
 
         onceki = {o.Name for o in doc.Objects}
+        bozuk_once = dogrulama.bozuk_ozellikler(doc)
         cikti, hata_akisi = io.StringIO(), io.StringIO()
         konsol = _KonsolYakalayici()
         izleyici = dogrulama.Izleyici()
@@ -872,7 +873,8 @@ class CodeExecutor:
             sonuc.uyarilar = self._yumusak_hatalar(doc, sonuc.eklenen, kod)
             try:
                 sonuc.dogrulama = dogrulama.dogrula(
-                    doc, sonuc.dokunulan, eklenen=sonuc.eklenen)
+                    doc, sonuc.dokunulan, eklenen=sonuc.eklenen,
+                    bozuk_once=bozuk_once)
             except Exception as e:                       # noqa: BLE001
                 # Verification runs on top of a successful job. Failing here
                 # would turn a job that ended well into one that ended badly.
@@ -970,19 +972,11 @@ class CodeExecutor:
 
         SHAPE checks are NOT here: they moved to dogrulama.py, which looks
         at a wider set (touched, not only added) and deeper (volume sign,
-        closed shell). What remains here has nothing to do with shape:
-        object state and policy. Reporting in both places would tell the
+        closed shell). FAILED features are there too (the whole document,
+        not only what was added). Reporting in both places would tell the
         model the same thing twice.
         """
         u: list[str] = []
-
-        for ad in eklenen:
-            o = doc.getObject(ad)
-            if o is None:
-                continue
-            durum = " ".join(getattr(o, "State", []) or [])
-            if "Invalid" in durum or "Error" in durum:
-                u.append(f"{ad}: invalid state ({durum})")
 
         # Parametric policy violation: dead shape output. The whole point of
         # this addon is to leave geometry a human can edit later.
@@ -995,7 +989,9 @@ class CodeExecutor:
                      "a human cannot edit it parametrically")
 
         try:
-            kalan = [o.Name for o in doc.Objects if o.MustExecute]
+            bozuk = dogrulama.bozuk_ozellikler(doc)
+            kalan = [o.Name for o in doc.Objects
+                     if o.MustExecute and o.Name not in bozuk]
             if kalan:
                 u.append(f"objects still not recomputed: {', '.join(kalan[:5])}")
         except Exception:
