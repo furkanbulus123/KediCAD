@@ -208,6 +208,29 @@ try:
     kontrol("ilk ekin kucuk resmi EKRANDA", kirmizi > 100, kirmizi)
     ilk.close()
 
+    # Kullanici gordu (2026-12-22): tam ekranda ilk fotografta panel asagi
+    # kayiyor, pencereyi kucultup buyutunce duzeliyordu. Serit gorunurken bir
+    # an 480 px sayiliyor, ANA PENCERE 620 -> 773 px buyuyup oyle kaliyordu.
+    ana = QtWidgets.QMainWindow()
+    ana.setCentralWidget(QtWidgets.QTextEdit())
+    dk = QtWidgets.QDockWidget(ana)
+    ic = dock.KediCADPanel(dk)
+    dk.setWidget(ic)
+    ana.addDockWidget(QtCore.Qt.RightDockWidgetArea, dk)
+    ana.resize(1000, 560)
+    ana.show()
+    app.processEvents()
+
+    def _yer():
+        return ana.height(), ic.giris.mapTo(ana, QtCore.QPoint(0, 0)).y()
+
+    once = _yer()
+    ic.giris.insertFromMimeData(mime)
+    app.processEvents()
+    kontrol("ilk ek ana pencereyi BUYUTMUYOR, mesaj kutusu yerinde",
+            _yer() == once and ic.serit.isVisible(), (once, _yer()))
+    ana.close()
+
     _yaz("--- panel")
     panel = dock.KediCADPanel()
     panel.resize(420, 700)
