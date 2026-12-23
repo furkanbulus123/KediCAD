@@ -4,9 +4,9 @@
 
 > **Windows 10 / 11 only for now.** Linux and macOS are [on the list](https://github.com/furkanbulus123/KediCAD/issues/1).
 
-[![Demo video: from a sketch to a finished FreeCAD part](docs/demo.png)](https://github.com/furkanbulus123/KediCAD/releases/download/v0.8.1/kedicad_demo.mp4)
+![Demo: from a sketch to a finished FreeCAD part with Full-auto](docs/demo.webp)
 
-*One sketch, one sentence, two minutes. Click the picture for the video.*
+*One sketch, one sentence, two minutes.*
 
 You draw something, ask for the next step, and keep drawing. It all happens in
 the same open document.
