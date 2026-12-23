@@ -294,6 +294,79 @@ kontrol("noktasiz alias tablolarda bulunuyor", "Olculer.r" in s.cikti,
         s.cikti)
 
 
+# Olculen (kalite olcumu, telefon standi, 2026-12-23): bir degerde kenarini
+# kaybeden yuvarlatma eski deger yazilinca DUZELMIYOR; sonraki taramalar
+# guncellenmeyen govdeye 20 kez OK yazdi.
+bolum("sweep — kirilan model gercekten geri geliyor mu")
+_sd = App.newDocument("SweepGeri")
+App.setActiveDocument(_sd.Name)
+s = kos("dimension_table(en=20, boy=10, oluk=4, bos=7)\n"
+        "b = doc.addObject('PartDesign::Body', 'Govde')\n"
+        "k = doc.addObject('PartDesign::AdditiveBox', 'Kutu'); b.addObject(k)\n"
+        "k.Width = 20\n"
+        "bind(k, 'Length', 'Olculer.en'); bind(k, 'Height', 'Olculer.boy')\n"
+        "o = doc.addObject('PartDesign::SubtractiveBox', 'Oluk'); b.addObject(o)\n"
+        "o.Width = 30; o.Height = 30\n"
+        "bind(o, 'Length', 'Olculer.oluk')\n"
+        "o.setExpression('Placement.Base.x', '10 - Olculer.oluk / 2')\n"
+        "o.Placement.Base.z = 6\n"
+        "doc.recompute()\n"
+        "u = ['Edge%d' % (i + 1) for i, e in enumerate(o.Shape.Edges)\n"
+        "     if all(abs(v.Z - 10) < 1e-6 for v in e.Vertexes)\n"
+        "     and all(abs(v.X) < 1e-6 for v in e.Vertexes)]\n"
+        "f = doc.addObject('PartDesign::Fillet', 'Yumusak'); b.addObject(f)\n"
+        "f.Base = (o, u); f.Radius = 1\n"
+        "doc.recompute(); print(u, f.State, b.Shape.Volume)", "yuvarlatmali")
+_v0 = _sd.getObject("Govde").Shape.Volume
+kontrol("kurulum saglam", s.basarili and "Up-to-date" in s.cikti,
+        s.cikti + s.hata_izi[-300:])
+s = kos("r = sweep('Olculer.oluk', 4, 20, steps=3)\n"
+        "r2 = sweep('Olculer.boy', 8, 14, steps=3)\n"
+        "print('ayrik:', len({round(x['volume']) for x in r2}))", "kir")
+_yaz("       " + s.cikti.strip().replace("\n", "\n       "))
+_f = _sd.getObject("Yumusak")
+kontrol("tarama bir degerde kirdi", "BROKEN" in s.cikti, s.cikti)
+kontrol("sonra yuvarlatma SAGLAM", "Invalid" not in _f.State, _f.State)
+kontrol("sonra hacim ayni", abs(_sd.getObject("Govde").Shape.Volume - _v0)
+        < 1e-6, (_v0, _sd.getObject("Govde").Shape.Volume))
+kontrol("sonraki tarama modeli gercekten degistiriyor", "ayrik: 3" in s.cikti,
+        s.cikti)
+kontrol("tek parca 1 kati sayiliyor (govde + son ozellik degil)",
+        "1 solid(s)" in s.cikti and "2 solid(s)" not in s.cikti, s.cikti)
+# FreeCAD bu kucuk ornekte kenari kendisi buluyor; standda bulamamisti
+# (Base '?Edge38' kaldi). Kayip referans burada elle uretiliyor.
+from kedicad.execution import islem as _isl
+_tb0, _rf0 = _isl._tarama_durumu(_sd), _isl._referanslar(_sd)
+_f.Base = (_sd.getObject("Oluk"), ["Edge99"])
+_sd.recompute()
+_kirik = "Invalid" in _f.State
+_geri, _on = _isl._basa_don(_sd, lambda: None, _tb0, _rf0)
+kontrol("kayip kenar referansi geri konuyor", _kirik and _geri
+        and _on == ["Yumusak"] and "Invalid" not in _f.State,
+        (_kirik, _geri, _on, _f.State))
+_sd.getObject("Olculer").set(_sd.getObject("Olculer")
+                             .getCellFromAlias("boy"), "12")
+_geri, _on = _isl._basa_don(_sd, lambda: None, _tb0, _rf0)
+kontrol("geri gelmeyen modele 'geldi' denmiyor", not _geri, (_geri, _on))
+_sd.getObject("Olculer").set(_sd.getObject("Olculer")
+                             .getCellFromAlias("boy"), "10")
+_sd.recompute()
+s = kos("sweep('Olculer.oluk', 3, 6, steps=3)", "simetrik")
+kontrol("simetrik degisiklik 'NOTHING CHANGED' sayilmiyor",
+        "3 steps" in s.cikti and "NOTHING CHANGED" not in s.cikti, s.cikti)
+s = kos("sweep('Olculer.bos', 3, 6, steps=3)", "bagsiz olcu")
+kontrol("hicbir seye bagli olmayan olcuyu soyluyor",
+        "NOTHING CHANGED" in s.cikti, s.cikti)
+s = kos("f = doc.getObject('Yumusak'); f.Radius = 50\ndoc.recompute()\n"
+        "r = sweep('Olculer.boy', 8, 14, steps=3)\n"
+        "print('gecen:', sum(x['ok'] for x in r), 'satir:', len(r))", "bozuk")
+kontrol("bozuk modelde tarama KOSMUYOR ve OK yazmiyor",
+        "NOT RUN" in s.cikti and "Yumusak" in s.cikti
+        and "gecen: 0 satir: 3" in s.cikti and ": OK" not in s.cikti, s.cikti)
+App.closeDocument(_sd.Name)
+App.setActiveDocument(doc.Name)
+
+
 # ===================================================== 5. drawing
 bolum("drawing — TechDraw teknik resim")
 
