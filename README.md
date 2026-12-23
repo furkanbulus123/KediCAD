@@ -11,9 +11,11 @@
 You draw something, ask for the next step, and keep drawing. It all happens in
 the same open document.
 
-| ![Toy pickup truck](docs/truck.png) | ![Sailing ship](docs/ship.png) | ![Alien figurine](docs/alien.png) |
+| ![Planetary gear set](docs/gears.png) | ![Cut-away bearing block](docs/bearing.png) | ![Piston and crank mechanism](docs/engine.png) |
 |---|---|---|
-| Toy pickup truck | Sailing ship | Printable figurine in 3 parts |
+| Planetary gear set | Bearing block, cut open | Piston and crank mechanism |
+
+*Each one came from a single message with Full-auto, in 6 to 8 minutes. KediCAD measured the parts: none of them overlap.*
 
 ## Why I made it
 
