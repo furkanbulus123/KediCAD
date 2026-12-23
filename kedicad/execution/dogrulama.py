@@ -647,12 +647,65 @@ def _durum_hatali_mi(o) -> str:
     return neden or ",".join(durum)
 
 
+def bozuk_ozellikler(doc) -> set:
+    """Names of all objects FreeCAD could not recompute. NEVER raises."""
+    try:
+        return {o.Name for o in doc.Objects if _durum_hatali_mi(o)}
+    except Exception:                                            # noqa: BLE001
+        return set()
+
+
+def _bozuk_bulgusu(o, neden: str) -> "Bulgu":
+    try:
+        eski_sekil = not o.Shape.isNull()
+    except Exception:                                            # noqa: BLE001
+        eski_sekil = False
+    if eski_sekil:
+        neden += (" — it still shows the shape from BEFORE the failure, and "
+                  "so does everything built on it")
+    return Bulgu(o.Name, "feature failed", neden)
+
+
+def _bozuklari_bildir(doc, adlar, bozuk_once, rapor: "Rapor") -> None:
+    """Failed features that the touched list does not show.
+
+    MEASURED (6204 -> 6205, 2026-12-23): the balls moved, the `Part::Cut`
+    that makes the cage could not be recomputed and kept its old shape. The
+    code never touched the cut, a failed recompute does not change it, and
+    the state was read only for features inside a Body — so the AI was told
+    SUCCESS with no word about it. The whole document is asked instead;
+    reading the state costs nothing next to a recompute.
+
+    `bozuk_once`: what had already failed before this step. That is one
+    line, not a new finding on every turn.
+    """
+    soylenen = {b.nesne for b in rapor.bulgular if b.tur == "feature failed"}
+    yeni, eski = [], []
+    for ad in sorted(bozuk_ozellikler(doc) - soylenen):
+        bilinmiyor = bozuk_once is None and ad not in adlar
+        (eski if bilinmiyor or ad in (bozuk_once or ()) else yeni).append(ad)
+    for ad in yeni[:AZAMI_BOZUK]:
+        o = doc.getObject(ad)
+        rapor.bulgular.append(_bozuk_bulgusu(o, _durum_hatali_mi(o)))
+    if len(yeni) > AZAMI_BOZUK:
+        rapor.bulgular.append(Bulgu(
+            f"{len(yeni) - AZAMI_BOZUK} more", "feature failed",
+            ", ".join(yeni[AZAMI_BOZUK:][:20])))
+    if eski:
+        rapor.olcumler.append("still failed from before this step: "
+                              + ", ".join(eski[:8])
+                              + (" …" if len(eski) > 8 else ""))
+
+
+AZAMI_BOZUK = 8
+
+
 def _ozellik_kontrolu(o, rapor: "Rapor") -> None:
     """Cheap checks for a feature inside a body. NEVER raises."""
     ad = o.Name
     neden = _durum_hatali_mi(o)
     if neden:
-        rapor.bulgular.append(Bulgu(ad, "feature failed", neden))
+        rapor.bulgular.append(_bozuk_bulgusu(o, neden))
     try:
         sekil = o.Shape
         if sekil.isNull():
@@ -725,13 +778,19 @@ def _parmak_izi(s) -> tuple:
     were tried first and cost 1.1 s on the 2890-face tower print (measured);
     any real edit moves, adds or removes a vertex, and this costs
     milliseconds.
+
+    The squares are there because the plain sum is blind to a SYMMETRIC edit
+    (measured 2026-12-23): widening a slot moves its two sides by +d and -d
+    and the sum stays the same, so an old mesh result was reused.
     """
     b = s.BoundBox
-    toplam = 0.0
+    toplam = kare = 0.0
     for v in s.Vertexes:
         p = v.Point
         toplam += p.x + 1.7 * p.y + 2.9 * p.z
+        kare += p.x * p.x + 1.3 * p.y * p.y + 1.9 * p.z * p.z
     return (len(s.Faces), len(s.Edges), len(s.Vertexes), round(toplam, 4),
+            round(kare, 3),
             tuple(round(x, 5) for x in (b.XMin, b.YMin, b.ZMin,
                                         b.XMax, b.YMax, b.ZMax)))
 
@@ -922,21 +981,24 @@ def _ag_kontrolu(doc, hedefler, govdeler: dict, eklenen: set,
 
 
 def dogrula(doc, adlar, azami_nesne: int = AZAMI_NESNE,
-            sure_butcesi: float = SURE_BUTCESI, eklenen=None) -> Rapor:
+            sure_butcesi: float = SURE_BUTCESI, eklenen=None,
+            bozuk_once=None) -> Rapor:
     """Deterministically checks the objects in `adlar`.
 
     `adlar` is usually the objects the code TOUCHED (added + changed).
     Looking only at added ones is not enough: "pad.Length = 20" ADDS no
     object but can break the model — in the old version no check ran in
     that case. `eklenen` (the ADDED ones) lets a defect be traced to the
-    feature that brought it.
+    feature that brought it. `bozuk_once`: names that had already failed
+    before the code ran (`bozuk_ozellikler`), see _bozuklari_bildir.
     """
     rapor = Rapor()
     if doc is None or not adlar:
         return rapor
 
     t0 = time.time()
-    rapor.kosan = ["empty shape", "topology validity",
+    rapor.kosan = ["failed features (whole document)",
+                   "empty shape", "topology validity",
                    "solid volume sign (per solid)", "closed shell",
                    "mesh: closed/self-intersection/manifold/components/volume",
                    "pattern really multiplied"]
@@ -949,6 +1011,7 @@ def dogrula(doc, adlar, azami_nesne: int = AZAMI_NESNE,
     hedefler, ozellikler, govdeler = _hedefler(doc, adlar)
     for o in ozellikler:
         _ozellik_kontrolu(o, rapor)
+    _bozuklari_bildir(doc, set(adlar), bozuk_once, rapor)
 
     sirali = hedefler
     if len(sirali) > azami_nesne:
