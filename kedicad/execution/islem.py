@@ -485,7 +485,7 @@ TARAMA_BUTCE_S = 30.0
 
 
 def _tarama_hedefi(doc, hedef):
-    """(get, set, label) for a sweep target, or an error string.
+    """(object, set, restore, label) for a sweep target, or an error string.
 
     Accepted: "Olculer.cap" (spreadsheet alias), "cap" (an alias in any
     spreadsheet), "Pad.Length" (object property, Name or Label), or
@@ -503,7 +503,7 @@ def _tarama_hedefi(doc, hedef):
         if not hucre:
             return None
         eski = sh.getContents(hucre)
-        return (lambda: eski,
+        return (sh,
                 lambda v: sh.set(hucre, str(v)),
                 lambda: sh.set(hucre, eski),
                 f"{sh.Name}.{alias}")
@@ -516,7 +516,7 @@ def _tarama_hedefi(doc, hedef):
                 return (f"{o.Name}.{prop} is driven by the expression "
                         f"'{ifade}' — sweep the value it reads instead")
         eski = getattr(o, prop)
-        return (lambda: eski,
+        return (o,
                 lambda v: setattr(o, prop, v),
                 lambda: setattr(o, prop, eski),
                 f"{o.Name}.{prop}")
@@ -541,10 +541,18 @@ def _tarama_hedefi(doc, hedef):
 
 
 def _tarama_durumu(doc) -> tuple:
-    """(problems by object, solid count, volume) of the visible model."""
+    """(problems by object, solid count, volume, fingerprints) of the result.
+
+    Only the RESULT is counted. A body stands for its features: the tip is
+    visible next to it, so a one-part flange read "2 solid(s)" with twice the
+    volume, and in the bottle (2026-12-23) the tips of two hidden raw bodies
+    cancelled each other out: the total stayed the same while the wall moved.
+    """
+    from . import dogrulama, kesif
     sorun = {}
     katilar = 0
     hacim = 0.0
+    izler = {}
     for o in doc.Objects:
         if o.TypeId == "Spreadsheet::Sheet":
             continue
@@ -552,8 +560,11 @@ def _tarama_durumu(doc) -> tuple:
         if "Invalid" in durum or "Error" in durum:
             sorun[o.Name] = "recompute error"
             continue
+        if (not getattr(o, "Visibility", True) or kesif._atlanir_mi(o)
+                or kesif.govdesi(o) is not None):
+            continue
         s = _sekil_al(o)
-        if s is None or not getattr(o, "Visibility", True):
+        if s is None:
             continue
         try:
             if s.isNull():
@@ -565,9 +576,79 @@ def _tarama_durumu(doc) -> tuple:
                 sorun[o.Name] = "inside-out solid"
             katilar += len(s.Solids)
             hacim += sum(k.Volume for k in s.Solids)
+            # Without the box: OCC gives a LOOSER one for a shape that has no
+            # mesh yet, so the same body looked moved (measured, 0.8 mm).
+            izler[o.Name] = dogrulama._parmak_izi(s)[:5] + (s.Volume,)
         except Exception:                                        # noqa: BLE001
             sorun[o.Name] = "shape could not be read"
-    return sorun, katilar, hacim
+    return sorun, katilar, hacim, izler
+
+
+def _ayni_izler(a: dict, b: dict) -> bool:
+    """Same shapes? Numbers may differ by rounding noise, counts may not."""
+    def yakin(x, y):
+        return abs(x - y) <= 1e-3 + 1e-8 * abs(x)
+    return a.keys() == b.keys() and all(
+        a[k][:3] == b[k][:3] and all(map(yakin, a[k][3:], b[k][3:]))
+        for k in a)
+
+
+def _referanslar(doc) -> dict:
+    """{(object, property): value} for every link to a face or an edge."""
+    r = {}
+    for o in doc.Objects:
+        for p in o.PropertiesList:
+            try:
+                tip = o.getTypeIdOfProperty(p)
+                if "LinkSub" in tip or tip == "Part::PropertyFilletEdges":
+                    r[(o.Name, p)] = getattr(o, p)
+            except Exception:                                    # noqa: BLE001
+                continue
+    return r
+
+
+def _yalin(v):
+    """A link value as plain names, so two readings can be compared."""
+    if isinstance(v, (list, tuple)):
+        return [_yalin(x) for x in v]
+    return getattr(v, "Name", v)
+
+
+def _basa_don(doc, geri_al, taban, referans) -> tuple:
+    """Puts the model back where the sweep started. (really back?, repaired).
+
+    MEASURED (phone stand, 2026-12-23): setting the old value back is not
+    enough. A fillet that loses its edge at one value KEEPS the broken
+    reference, so the model stayed failed after "original value restored",
+    and the next five sweeps wrote 20 x OK about a body that no longer
+    followed its dimensions. The face/edge links are put back as well, and
+    the shapes are compared with the start instead of being assumed.
+    """
+    geri_al()
+    doc.recompute()
+    onarilan: list = []
+    sorun, _k, _h, izler = _tarama_durumu(doc)
+    for _ in range(4):                 # a chain of fillets heals one by one
+        simdi = _referanslar(doc)
+        bozuk = [(ad, p) for (ad, p), v in referans.items()
+                 if (ad in sorun and ad not in taban[0])
+                 or _yalin(simdi.get((ad, p))) != _yalin(v)]
+        if not bozuk:
+            break
+        for ad, p in bozuk:
+            o = doc.getObject(ad)
+            if o is None:
+                continue
+            try:
+                setattr(o, p, referans[(ad, p)])
+                o.touch()
+                if ad not in onarilan:
+                    onarilan.append(ad)
+            except Exception:                                    # noqa: BLE001
+                continue
+        doc.recompute()
+        sorun, _k, _h, izler = _tarama_durumu(doc)
+    return sorun == taban[0] and _ayni_izler(izler, taban[3]), onarilan
 
 
 def tara(hedef, bas: float, son: float, adim: int = 5,
@@ -579,8 +660,12 @@ def tara(hedef, bas: float, son: float, adim: int = 5,
     than its edge, a pocket through the floor, a sketch that flips). Each
     step sets the value, recomputes the document and compares it with the
     starting state: a NEW recompute error, invalid or inside-out shape, or
-    a change in the number of solids is reported as BROKEN. The original
-    value is ALWAYS restored (finally), so the sweep leaves no trace.
+    a change in the number of solids is reported as BROKEN.
+
+    The model is put back after every broken step and at the end, and that
+    is CHECKED (see _basa_don); if it does not come back, the sweep says so.
+    It does not run on a model that already failed: such a model does not
+    follow the value, so every step would look OK.
 
         sweep("Dimensions.wall", 1, 6, steps=6)
         sweep("Pad.Length", 5, 50)
@@ -597,13 +682,35 @@ def tara(hedef, bas: float, son: float, adim: int = 5,
         if yaz:
             print(f"sweep: {t}")
         return []
-    _al, koy, geri_al, etiket = t
+    nesne, koy, geri_al, etiket = t
     adim = max(2, min(int(adim), TARAMA_AZAMI_ADIM))
     degerler = [bas + (son - bas) * i / (adim - 1) for i in range(adim)]
 
     doc.recompute()
-    taban_sorun, taban_kati, _ = _tarama_durumu(doc)
+    taban = _tarama_durumu(doc)
+    taban_sorun, taban_kati = taban[0], taban[1]
+    try:
+        bagli = {o.Name for o in nesne.InListRecursive} | {nesne.Name}
+    except Exception:                                            # noqa: BLE001
+        bagli = {o.Name for o in doc.Objects}
+    engel = [ad for ad, d in taban_sorun.items()
+             if d == "recompute error" and ad in bagli]
+    if engel:
+        if yaz:
+            print(f"sweep {etiket}: NOT RUN — {', '.join(engel[:5])} already "
+                  f"failed before the sweep, so the model does not follow "
+                  f"this value and no result would mean anything. Fix "
+                  f"{'it' if len(engel) == 1 else 'them'} first")
+        # Not an empty list: all(r["ok"] for r in []) would read as a pass.
+        return [{"value": v, "ok": False, "solids": 0, "volume": 0.0,
+                 "problems": {ad: "failed before the sweep" for ad in engel}}
+                for v in degerler]
+
+    referans = _referanslar(doc)
     sonuc = []
+    onarilan: list = []
+    degisti = False
+    geri_geldi = True
     t0 = time.perf_counter()
     try:
         for v in degerler:
@@ -612,7 +719,8 @@ def tara(hedef, bas: float, son: float, adim: int = 5,
             try:
                 koy(v)
                 doc.recompute()
-                sorun, kati, hacim = _tarama_durumu(doc)
+                sorun, kati, hacim, izler = _tarama_durumu(doc)
+                degisti = degisti or not _ayni_izler(izler, taban[3])
             except Exception as e:                               # noqa: BLE001
                 sorun, kati, hacim = {"(set)": str(e)}, 0, 0.0
             yeni = {k: d for k, d in sorun.items() if taban_sorun.get(k) != d}
@@ -621,18 +729,27 @@ def tara(hedef, bas: float, son: float, adim: int = 5,
                                    f"parts separated or merged")
             sonuc.append({"value": v, "ok": not yeni, "problems": yeni,
                           "solids": kati, "volume": hacim})
+            if yeni:
+                # Otherwise the next value is judged on this one's wreck.
+                geri_geldi, o = _basa_don(doc, geri_al, taban, referans)
+                onarilan += [x for x in o if x not in onarilan]
+                if not geri_geldi:
+                    break
     finally:
         try:
-            geri_al()
-            doc.recompute()
+            geri_geldi, o = _basa_don(doc, geri_al, taban, referans)
+            onarilan += [x for x in o if x not in onarilan]
         except Exception as e:                                   # noqa: BLE001
+            geri_geldi = False
             if yaz:
                 print(f"sweep: WARNING — the original value could not be "
                       f"restored ({e}); check {etiket}")
 
     if yaz:
         print(f"sweep {etiket}: {len(sonuc)} steps {_sayi(bas)} .. "
-              f"{_sayi(son)} (original value restored)")
+              f"{_sayi(son)} ("
+              + ("original value restored" if geri_geldi else
+                 "THE MODEL DID NOT COME BACK, see below") + ")")
         for r in sonuc:
             if r["ok"]:
                 print(f"    {_sayi(r['value'])}: OK, {r['solids']} solid(s), "
@@ -643,12 +760,30 @@ def tara(hedef, bas: float, son: float, adim: int = 5,
                 print(f"    {_sayi(r['value'])}: BROKEN — {ilk}")
         iyi = [r["value"] for r in sonuc if r["ok"]]
         if len(sonuc) < len(degerler):
-            print(f"    stopped at the {TARAMA_BUTCE_S:.0f} s budget — "
+            neden = (f"at the {TARAMA_BUTCE_S:.0f} s budget" if geri_geldi
+                     else "because the model did not come back")
+            print(f"    stopped {neden} — "
                   f"{len(degerler) - len(sonuc)} step(s) not run")
         if not iyi:
             print("    the model is broken at EVERY tested value")
         elif len(iyi) < len(sonuc):
             print(f"    works for: {', '.join(_sayi(x) for x in iyi)}")
+        elif not degisti:
+            print("    NOTHING CHANGED at any value: no visible shape follows "
+                  "this dimension, so these OK lines prove nothing")
+        if onarilan and geri_geldi:
+            print(f"    {', '.join(onarilan[:5])} lost its edge/face "
+                  f"references at a broken value; the sweep put them back. A "
+                  f"user who tries that value by hand stays with a failed "
+                  f"feature even after typing the old value again")
+        if not geri_geldi:
+            kalan = _tarama_durumu(doc)[0]
+            kalan = [k for k in kalan if k not in taban_sorun]
+            print(f"    the old value is back in {etiket} but the model is "
+                  f"NOT the one the sweep started with"
+                  + (f": {', '.join(kalan[:5])} failed" if kalan else "")
+                  + ". Repair it before anything else; do not trust "
+                    "measurements until then")
         if taban_sorun:
             print(f"    already broken before the sweep (ignored): "
                   f"{', '.join(taban_sorun)}")
