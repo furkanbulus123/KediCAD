@@ -128,7 +128,10 @@ gorulen["asama"][:] = []
 
 yaz("0b) HIZ AYARLARI")
 from kedicad import config as _cfg
-from kedicad.transport.transport import SISTEM_SOZLESMESI as _sz
+from kedicad.transport.transport import _brief_yolu as _by
+# Prompt artik TEK dosya (workspace/CLAUDE.md). Satir kirilmalari aranan
+# ifadeyi bolmesin diye bosluklar teke indiriliyor.
+_sz = " ".join(_by().read_text(encoding="utf-8").split())
 
 kontrol("model listesi opus+sonnet",
         [m[0] for m in _cfg.MODELLER] == ["opus", "sonnet"], _cfg.MODELLER)
@@ -180,28 +183,28 @@ kontrol("api sayaci varsayilan 0", _eski_cli.api_cagrisi == 0)
 # (bkz. MANTIK.md 8b/8c), o yuzden kazayla silinmelerini istemiyoruz.
 for _ad, _parca in [
     ("kisa soru turu", "ONE short question"),
-    ("ayni soruyu tekrar sormama", "never re-ask"),
-    ("kac adim + hangi adim bildirimi", "how many steps"),
+    ("ayni soruyu tekrar sormama", "never something already answered"),
+    ("kac adim + hangi adim bildirimi", "the number of steps and the one you are doing"),
     ("yalnizca 1. adim", "STEP 1 ONLY"),
-    ("devam yazdirmiyor", "Never end with 'type continue'"),
-    ("varsayimlari acik etme", "state the assumptions"),
-    ("adim buyuklugu tavani", "How big may one step be"),
+    ("devam yazdirmiyor", 'Never end with "type continue"'),
+    ("varsayimlari acik etme", "the assumptions you made"),
+    ("adim buyuklugu tavani", "One step is one visible change"),
     # caddy_gelisim.txt kayip 2: genel "belirsizse sor" maddesi zaten
     # vardi ve %12 tetikleniyordu. Tetikleyen sey ADI KONMUS desen, o
     # yuzden kapsam maddesi ayrica yaziliyor — silinmesin.
-    ("kapsam belirsizligi maddesi", "SCOPE requests"),
+    ("kapsam belirsizligi maddesi", "Scope requests"),
     ("kapsamda once onay, kod sonra", "wait for one confirmation"),
     # kayip 5: gorsel kontrolun kendisi kisilmadi, onay turu kisildi.
-    ("gorsel onayi kisa olsun", "ONE short line and stop"),
+    ("gorsel onayi kisa olsun", "ONE short line is enough"),
     # MANTIK 17: deterministik dogrulama katmani. Modelin KOSMAYAN bir
     # kontrolu gecmis sayip "dogrulandi" dememesi bu maddeye bagli.
-    ("dogrulama raporu maddesi", "VERIFICATION REPORT"),
-    ("yalnizca kosan kontrol iddia edilir", "Claim only what the report"),
+    ("dogrulama raporu maddesi", "a `verification:` block"),
+    ("yalnizca kosan kontrol iddia edilir", "Claim only what it supports"),
     ("ters kati ve acik kabuk adiyla aniliyor", "reversed solid"),
     # MANTIK 19: olculdu, modelin "Ctrl+Z ile geri don" demesi 13 dakika
     # kaybettirdi ve bir kez de "geri alindigini varsayip" kod uretti.
-    ("geri alma maddesi", "UNDOING YOUR OWN WORK"),
-    ("kullaniciya Ctrl+Z dedirtme", "Do NOT tell the user to press"),
+    ("geri alma maddesi", "Undoing your own work"),
+    ("kullaniciya Ctrl+Z dedirtme", "Do not tell the user to press"),
     ("reddedilirse varsayma", "NEVER assume the undo happened"),
     # MANTIK 32/33: sozlesme baskiya gomulmustu; kullanici "belki
     # basmayacagim, en basta sorsun" dedi. Amac sorusu ve amaca gore
@@ -229,7 +232,7 @@ for _ad, _parca in [
     # Temas/cakisma sorusu goruntuye SORULMAYACAK; bu maddeler silinirse
     # ayni hataya donulur.
     ("goruntu neyi kanitlayamaz", "WHAT A PICTURE CANNOT PROVE"),
-    ("cakisma_kontrol adiyla aniliyor", "cakisma_kontrol"),
+    ("check_overlap adiyla aniliyor", "check_overlap(a, b)"),
     ("olcmeden cakisma onaylanmaz", "is a guess, and so is any claim"),
     ("onay cumlesi olculene dayanir", "may only claim what you actually"),
     # MANTIK 34: arastirmayla derinlestirilen kurallar. Bunlarin her biri
@@ -247,7 +250,17 @@ for _ad, _parca in [
     ("cozucu sonucu elle dogrulanir", "sanity-checked"),
     ("vida maddesi", "THREADS AND FASTENERS"),
     ("M4 altinda basili dis guvenilmez", "below M4 is unreliable"),
-    ("SheetMetal tezgahi yok", "no SheetMetal workbench"),
+    ("SheetMetal kurulu sanilmaz", "Use SheetMetal commands only if"),
+    # 2026-12-23: vida, disli ve hareketli parca bolumu. Sayilar FreeCAD'in
+    # Hole tablosundan; disli cevirme kurali olculerek duzeltildi (kaynakta
+    # "hep yarim dis" yaziyordu, tek sayida diste 130 mm3 cakisiyor).
+    ("vida deligi Hole ile", "PartDesign::Hole"),
+    ("once ThreadType", "FIRST: it fills the ThreadSize list"),
+    ("Hole ters yonde sessizce kesmez", "it cuts NOTHING"),
+    ("disli FreeCAD'in kendi araciyla", "makeInvoluteGear"),
+    ("tek disli sayisinda cevirme yok", "z2 ODD: do not turn it"),
+    ("tirnakta gerilme hesabi", "Print the strain"),
+    ("mentese acikken de olculur", "closed, half open and fully open"),
     # Kod blogu sayisi karari (2026-08-27): olcum bloklari YOGUN olsun,
     # yazan bloklar bagimsizsa en fazla uc tane, kareler ise kisilsin.
     ("olcum blogu yogun olmali", "five or ten calls in ONE"),
@@ -321,15 +334,10 @@ kontrol("Turkce yazim da tetikler",
         _isaret.search("bitti\nGÖRSEL-KONTROL\n") is not None)
 kontrol("cumle icinde TETIKLEMEZ",
         _isaret.search("bunun icin gorsel-kontrol gerekmiyor") is None)
-# SOZLESMENIN TAVANI — Windows'un komut satiri siniri (~32 767 karakter).
-# Sozlesme `--append-system-prompt` ile ARGUMAN olarak gidiyor; olculdu
-# (MANTIK 35): 32 000 karakter calisiyor, 40 000 karakterde CLI hic
-# baslamiyor ("Argument list too long") ve KediCAD sessizce cevapsiz kalir.
-# 28 000 tavani, diger argumanlara ve gelecekteki eklemelere pay birakiyor.
-# Daha fazlasi gerekiyorsa yer workspace/CLAUDE.md (dosya, siniri yok).
-kontrol("sozlesme Windows arguman sinirinin altinda",
-        len(_sz) < 28000, "%d karakter" % len(_sz))
-yaz("     sozlesme boyu: %d karakter (~%d token)" % (len(_sz), len(_sz) // 3))
+# Prompt dosya olarak gidiyor, komut satiri siniri (~32k) artik baglamiyor.
+# Yine de her turda okunuyor: sismesin diye bir tavan var.
+kontrol("prompt sismedi", len(_sz) < 45000, "%d karakter" % len(_sz))
+yaz("     prompt boyu: %d karakter (~%d token)" % (len(_sz), len(_sz) // 3))
 # GORSEL SISTEMI KAPALI (2026-08-28). Sozlesmede goruntuyle ilgili TEK bir
 # madde kalmamali: kalirsa model olmayan bir sey ister ve her turda
 # reddedilir — bosa giden bir tur. Isaret ayristirma kodu duruyor (yukarida
@@ -704,7 +712,8 @@ emniyet.setSingleShot(True)
 emniyet.timeout.connect(dongu.quit)
 emniyet.start(240_000)
 
-ISTEK = "Kenar uzunlugu 10 mm olan bir kup yap."
+# Amac soylenmezse prompt once onu soruyor (kod gelmez): amac istekte yazili.
+ISTEK = "Sadece gorsel icin, kenar uzunlugu 10 mm olan bir kup yap."
 yaz("istek: %s" % ISTEK)
 yaz("claude cagriliyor, bekle...")
 

@@ -24,7 +24,7 @@ from PySide import QtCore
 
 from .. import config, izin, locate
 from .process import ClaudeProcess
-from .transport import (ClaudeTransport, SISTEM_SOZLESMESI, TurSonucu,
+from .transport import (ClaudeTransport, TurSonucu, _brief_yolu,
                         resim_turu)
 
 
@@ -145,12 +145,12 @@ class CodexTransport(ClaudeTransport):
         return argv
 
     def _oturum_ac(self):
-        kilavuz = (config.calisma_dizini() / "CLAUDE.md").read_text(encoding="utf-8")
+        kilavuz = _brief_yolu().read_text(encoding="utf-8")
         ayar = dict(model=self._sonuc.model, cwd=str(config.calisma_dizini()),
                     sandbox="read-only", approvalPolicy="never",
                     baseInstructions="You are KediCAD inside FreeCAD. Do not use tools or "
                     "run commands. Return code for the host to execute.\n" +
-                    kilavuz + "\n" + SISTEM_SOZLESMESI)
+                    kilavuz)
         if self._thread:
             self._iste("thread/resume", threadId=self._thread, excludeTurns=True, **ayar)
         else:

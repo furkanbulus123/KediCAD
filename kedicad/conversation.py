@@ -80,8 +80,8 @@ _COMPACTION_NOTE = (
 #
 # THE CODE WAS NOT DELETED, IT WAS DEACTIVATED — it can be fixed and
 # switched back on later. To turn it on: set this to True and put the
-# GORSEL-KONTROL clause back into transport.SISTEM_SOZLESMESI (both are
-# needed; if the contract does not describe it, the model never writes
+# GORSEL-KONTROL clause back into workspace/CLAUDE.md (both are
+# needed; if the prompt does not describe it, the model never writes
 # the marker).
 #
 # WHY IT WAS TURNED OFF — an experiment was run (PLAN S9, same prompt
