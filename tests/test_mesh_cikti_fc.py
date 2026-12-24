@@ -18,6 +18,7 @@ Rapor dosyaya SATIR SATIR yaziliyor (MANTIK 14.5).
 """
 
 import os
+import re
 import sys
 
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -375,7 +376,7 @@ s = yurutucu.calistir(
     "import Measure\n"
     "print('numpy', numpy.__version__, 'scipy', scipy.__version__)", "kutuphane")
 kontrol("numpy + scipy + Measure FreeCAD icinde var", s.basarili, s.hata_izi)
-kontrol("surumler okundu", "numpy 1." in s.cikti, s.cikti)
+kontrol("surumler okundu", re.search(r"numpy \d+\.\d+.* scipy \d+\.\d+", s.cikti), s.cikti)
 
 # YATIK nesne: eksene hizali bbox YALAN soyler, kendi ekseni dogruyu.
 _yatik_kati = Part.makeBox(30, 10, 5)

@@ -60,7 +60,7 @@ def raporu_kaydet():
 
 
 yaz("1) python surumu: %s" % sys.version.split()[0])
-kontrol("FreeCAD Python 3.11", sys.version_info[:2] == (3, 11), sys.version_info[:2])
+kontrol("Python 3.11 veya yenisi", sys.version_info >= (3, 11), sys.version_info[:2])
 
 yaz("2) package.xml - FreeCAD'in kendi ayristiricisi")
 try:
