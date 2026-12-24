@@ -977,6 +977,10 @@ class KediCADPanel(QtWidgets.QWidget):
 
         klasor = kayitlar.kok()
         klasor.mkdir(parents=True, exist_ok=True)
+        if os.name != "nt":
+            QtGui.QDesktopServices.openUrl(
+                QtCore.QUrl.fromLocalFile(str(klasor)))
+            return
         try:
             os.startfile(str(klasor))          # noqa: S606  (Windows)
         except Exception:

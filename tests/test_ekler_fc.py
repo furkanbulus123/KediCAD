@@ -10,6 +10,7 @@ denetleyici -> iki transport'un tele yazdigi satir. Yapay zekaya istek gitmez.
 import base64
 import json
 import os
+import pathlib
 import shutil
 import sys
 import tempfile
@@ -176,12 +177,27 @@ try:
     kontrol("resimsiz klasor onerilmiyor", ekler.resimli_klasor(D) == "")
     resim(9, 9).save(os.path.join(D, "1.png"))
     kontrol("kullanicinin yazdigi bicim: file:///klasor + cumle",
-            ekler.resimli_klasor("file:///" + D.replace("\\", "/")
+            ekler.resimli_klasor(pathlib.Path(D).as_uri()
                                  + " buradaki 4 resimi incele")
             == D.replace("\\", "/"))
+    if os.name != "nt":
+        _yaz("--- Linux ve macOS yollari")
+        ev = os.path.expanduser("~")
+        for ad, metin, beklenen in (
+                ("ev klasoru ~", "bak ~/a b/x.png incele", [ev + "/a b/x.png"]),
+                ("file:/// ve %20", "file:///srv/bir%20yer/x.PNG", ["/srv/bir yer/x.PNG"]),
+                ("iki yol, yazildigi sirayla", "/b/2.png /a/1.txt", ["/b/2.png", "/a/1.txt"]),
+                ("parantez icinde", "(/a/x.png)", ["/a/x.png"]),
+                ("egik cizgi yol degil", "ve/veya 1/2.txt /kaydet x.png", []),
+                ("uzanti devam ediyor", "/a/x.png.bak", []),
+                ("web adresi", "https://ornek.com/a/x.png", [])):
+            kontrol(ad, ekler.yollar(metin) == beklenen, ekler.yollar(metin))
     t0 = time.perf_counter()
     ekler.yollar("C:\\" + "a b" * 40000)
     ekler.yollar("C:\\x " * 20000)
+    ekler.yollar("/x/" + "a b" * 40000)
+    ekler.yollar("/a/b " * 20000)
+    ekler.yollar("(/a/b" * 20000)
     kontrol("uzun yapistirma paneli dondurmuyor (<0.5 sn)",
             time.perf_counter() - t0 < 0.5, time.perf_counter() - t0)
 

@@ -544,6 +544,7 @@ else:
     son = [w.text() for w in panel.findChildren(_dock.SaranEtiket)
            if "cancel" in w.text().lower()]
     kontrol("iptal geri bildirimi akista duruyor", bool(son), son)
+    panel._durum("bosta")
 
 # ---------------------------------------------------------------- kod karti
 bolum("kod karti — sarma acik, kod kirpilmiyor")

@@ -208,11 +208,11 @@ kontrol("belge acikken durum ACIK", d["durum"] == kayitlar.DURUM_ACIK,
         d["durum"])
 kontrol("acik dalinda belge nesnesi geliyor", d["belge"] is _yeniden)
 
-# Yol yazimi farkliysa da ayni dosya sayilmali (Windows: buyuk/kucuk harf).
+# Windows'ta buyuk/kucuk harf ayni dosyadir, Linux'ta BASKA dosyadir.
 _gunluk_yaz("2026-08-30_harf.txt", "S14Model", _BELGE_YOLU.upper())
-kontrol("buyuk/kucuk harf ayni dosyayi ayirmiyor",
-        kayitlar.belge_durumu(_kayit("2026-08-30_harf.txt"))["durum"]
-        == kayitlar.DURUM_ACIK)
+kontrol("buyuk/kucuk harf isletim sistemine gore",
+        (kayitlar.belge_durumu(_kayit("2026-08-30_harf.txt"))["durum"]
+         == kayitlar.DURUM_ACIK) == (os.name == "nt"))
 
 # --- 2) KAPALI ----------------------------------------------------------
 App.closeDocument(_yeniden.Name)

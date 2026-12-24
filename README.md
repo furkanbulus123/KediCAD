@@ -2,7 +2,7 @@
 
 **Talk to FreeCAD. An AI assistant that builds with you, then measures what it built.**
 
-> **Windows 10 / 11 only for now.** Linux and macOS are [on the list](https://github.com/furkanbulus123/KediCAD/issues/1).
+> **Works on Windows 10 / 11 and Linux.** Tested on Fedora 45 with the FreeCAD 1.1.4 AppImage. macOS is [on the list](https://github.com/furkanbulus123/KediCAD/issues/1).
 
 ![Demo: from a sketch to a finished FreeCAD part with Full-auto](docs/demo.webp)
 
@@ -58,7 +58,7 @@ real part and [tell me](https://github.com/furkanbulus123/KediCAD/issues) what
 broke. The chat log helps a lot (**History** button), but it contains your file
 names, so look through it before sharing.
 
-Pull requests are welcome too, Linux and macOS support most of all. Start with
+Pull requests are welcome too, macOS support most of all. Start with
 [CONTRIBUTING](CONTRIBUTING.md).
 
 [MIT](LICENSE) license.

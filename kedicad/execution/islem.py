@@ -843,20 +843,27 @@ def bagla(nesne, ozellik: str, ifade: str, yaz: bool = True) -> bool:
 # ==========================================================================
 
 _FONT_ADAYLARI = ("arial.ttf", "segoeui.ttf", "tahoma.ttf", "verdana.ttf",
-                  "calibri.ttf", "DejaVuSans.ttf")
+                  "calibri.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf",
+                  "NotoSans-Regular.ttf")
 
 
 def _font_bul(font: str = "") -> str:
     if font and os.path.isfile(font):
         return font
     dizinler = [os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"),
-                "/usr/share/fonts/truetype/dejavu", "/Library/Fonts"]
+                "/Library/Fonts"]
     for d in dizinler:
         for ad in _FONT_ADAYLARI:
             yol = os.path.join(d, ad)
             if os.path.isfile(yol):
                 return yol
-    return ""
+    # Every Linux distribution sorts its fonts into different subfolders.
+    bulunan = {}
+    for kok in ("/usr/share/fonts", os.path.expanduser("~/.local/share/fonts")):
+        for d, _, adlar in os.walk(kok):
+            for ad in adlar:
+                bulunan.setdefault(ad, os.path.join(d, ad))
+    return next((bulunan[ad] for ad in _FONT_ADAYLARI if ad in bulunan), "")
 
 
 def yazi(metin: str, boyut: float = 10.0, kalinlik: float = 1.0,
@@ -874,7 +881,7 @@ def yazi(metin: str, boyut: float = 10.0, kalinlik: float = 1.0,
         if yaz:
             print(f"text3d: no font found (tried: "
                   f"{', '.join(_FONT_ADAYLARI)}). Give a full path: "
-                  f"text3d('...', font=r'C:\\Windows\\Fonts\\arial.ttf')")
+                  f"text3d('...', font='/full/path/to/font.ttf')")
         return None
 
     try:

@@ -188,23 +188,51 @@ _KLASOR_YOLU = re.compile(
     r'|(?<![A-Za-z0-9"])([A-Za-z]:[\\/][^\s"<>|*?:]+)')
 _DOSYA_URL = re.compile(r'file:/{2,3}(?=[A-Za-z]:)(\S+)', re.IGNORECASE)
 
+# Linux and macOS: /home/... and ~/... . A path starts after a space, a quote
+# or a bracket, so "and/or" and web addresses do not count, and needs a folder
+# ("/save x.png" is not a path). " /" ends it: that is the next path, and
+# without this a long paste would be scanned over and over.
+_UNIX_BAS = r"""(?<![^\s"'(\[<=,;])"""
+_UNIX_DOSYA = re.compile(
+    _UNIX_BAS + r'(?:~/|/(?=[^\s/]+/))(?:[^\s"<>|*?:]|[ ](?!~?/)){1,400}?(?:'
+    + "|".join(re.escape(u) for u in RESIM + METIN)
+    + r')(?!\w|\.\w)', re.IGNORECASE)
+_UNIX_KLASOR = re.compile(
+    r'"(~?/[^\r\n\t"<>|*?:]+)"|' + _UNIX_BAS + r'(~?/[^\s"<>|*?:]+)')
+_UNIX_URL = re.compile(r'file://(?=/(?![A-Za-z]:|/))(\S+)', re.IGNORECASE)
+_UNIX = os.name != "nt"
+
 
 def _url_coz(metin: str) -> str:
-    return _DOSYA_URL.sub(lambda m: unquote(m.group(1)), metin or "")
+    metin = _DOSYA_URL.sub(lambda m: unquote(m.group(1)), metin or "")
+    if _UNIX:
+        metin = _UNIX_URL.sub(lambda m: unquote(m.group(1)), metin)
+    return metin
+
+
+def _eslesmeler(metin: str, windows, unix) -> list[str]:
+    """Matches in the order they are written. A Windows path pasted on Linux
+    counts too: it is then reported as not attached instead of ignored."""
+    metin = _url_coz(metin)
+    m = list(windows.finditer(metin))
+    if _UNIX:
+        m = sorted(m + list(unix.finditer(metin)), key=lambda x: x.start())
+    return [os.path.expanduser(next(filter(None, x.groups()), x.group(0)))
+            for x in m]
 
 
 def yollar(metin: str) -> list[str]:
     """Paths of attachable files written in the message (may not exist)."""
     bulunan = {}
-    for m in _DOSYA_YOLU.finditer(_url_coz(metin)):
-        bulunan.setdefault(anahtar(m.group(0)), m.group(0))
+    for yol in _eslesmeler(metin, _DOSYA_YOLU, _UNIX_DOSYA):
+        bulunan.setdefault(anahtar(yol), yol)
     return list(bulunan.values())
 
 
 def resimli_klasor(metin: str) -> str:
     """The first folder named in the message that has images in it, or ""."""
-    for m in _KLASOR_YOLU.finditer(_url_coz(metin)):
-        yol = (m.group(1) or m.group(2)).rstrip(".,;)")
+    for yol in _eslesmeler(metin, _KLASOR_YOLU, _UNIX_KLASOR):
+        yol = yol.rstrip(".,;)")
         try:
             if os.path.isdir(yol) and any(
                     f.lower().endswith(RESIM) for f in os.listdir(yol)):

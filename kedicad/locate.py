@@ -1,9 +1,13 @@
-"""Finds claude.exe.
+"""Finds the claude and codex commands.
 
 Why the effort: on Windows, `claude` on PATH is usually a `.cmd` or `.ps1`
 shim. Handing that to QProcess opens a string of problems (`shell=True`,
 COMSPEC, quoting). We find the REAL `claude.exe` next to it or inside the
 npm package and run that directly.
+
+On Linux and macOS the command itself is runnable. There the catch is PATH: an
+app started from the desktop often lacks ~/.local/bin, where the installer puts
+it, so the usual folders are checked too.
 
 The path found is verified once per process and cached (--version takes
 1-2 s, not worth paying on every turn).
@@ -21,12 +25,24 @@ from . import log
 # Do not open a console window on Windows
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
+_WINDOWS = os.name == "nt"
+
 _onbellek: Path | None = None
 _onbellek_denendi = False
 
 
 class BulunamadiHatasi(RuntimeError):
     pass
+
+
+def _unix_adaylar(ad: str) -> list[Path]:
+    """PATH first, then the usual install folders on Linux and macOS."""
+    yol = shutil.which(ad)
+    ev = Path.home()
+    dizinler = (ev / ".local" / "bin", ev / ".claude" / "local",
+                ev / ".npm-global" / "bin", Path("/usr/local/bin"),
+                Path("/opt/homebrew/bin"))
+    return ([Path(yol)] if yol else []) + [d / ad for d in dizinler]
 
 
 def _adaylar() -> list[Path]:
@@ -41,6 +57,9 @@ def _adaylar() -> list[Path]:
             a.append(Path(elle))
     except Exception:
         pass
+
+    if not _WINDOWS:
+        return list(dict.fromkeys(a + _unix_adaylar("claude")))
 
     # 2) npm global install
     appdata = os.environ.get("APPDATA")
@@ -92,7 +111,7 @@ def _dogrula(exe: Path) -> str | None:
 
 
 def claude_exe(yeniden: bool = False) -> Path:
-    """Returns the verified claude.exe path. Raises BulunamadiHatasi if not found."""
+    """Returns the verified path of claude. Raises BulunamadiHatasi if not found."""
     global _onbellek, _onbellek_denendi
 
     if yeniden:
@@ -117,16 +136,21 @@ def claude_exe(yeniden: bool = False) -> Path:
 
 
 _MESAJ = (
-    "claude.exe not found.\n"
+    "Claude Code not found.\n"
     "  Is Claude Code installed?  In a terminal:  claude --version\n"
-    "  If it is installed but not found, set the full path in:\n"
-    "  Edit > Preferences > KediCAD > claude.exe path"
+    "  If it is installed but not found, put its full path in ClaudeExe:\n"
+    "  Tools > Edit parameters > BaseApp/Preferences/Mod/KediCAD"
 )
 
 
 def codex_exe() -> Path:
+    if not _WINDOWS:
+        for aday in _unix_adaylar("codex"):
+            if os.access(aday, os.X_OK):
+                return aday
+        raise BulunamadiHatasi("Codex CLI not found. Check your installation and PATH.")
     # Skip npm command wrappers when launching QProcess.
-    yol = shutil.which("codex.exe" if os.name == "nt" else "codex")
+    yol = shutil.which("codex.exe")
     if yol:
         return Path(yol)
     kokler = [Path(os.environ.get("APPDATA", Path.home())) / "npm"]
