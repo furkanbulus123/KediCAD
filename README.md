@@ -29,7 +29,11 @@ through each other. KediCAD checks with numbers instead:
 ## Install
 
 1. In FreeCAD 1.1, open **Tools → Addon manager**, search for **KediCAD** and install it.
-2. Install [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and sign in (Opus, Sonnet), or install [Codex CLI](https://developers.openai.com/codex/cli/) (Sol, Astra; KediCAD opens the sign-in page with your first message).
+2. Install and sign in to one of:
+   - [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (Opus, Sonnet)
+   - [Codex CLI](https://developers.openai.com/codex/cli/) (Sol, Astra; KediCAD opens the sign-in page with your first message)
+   - Hermes Agent CLI (`hermes`; choose your configured default, aliases, provider models, or a custom model right in the panel)
+   - Antigravity CLI (`agy`; Neon, Carbon, Hydrogen)
 3. Restart FreeCAD and pick **KediCAD** from the workbench list.
 
 ![The cat icon in the FreeCAD toolbar](docs/where_to_find.png)

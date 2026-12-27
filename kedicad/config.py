@@ -49,6 +49,10 @@ VARSAYILAN = {
     "RunLimit": 300,
     "Debug": False,
     "ClaudeExe": "",
+    "HermesExe": "",
+    "HermesModel": "",
+    "HermesProvider": "",
+    "AgyExe": "",
     "MaxBudgetUsd": 0.0,
     # How much room the panel takes on first open. User feedback: "kedicad
     # covers 60% of the screen, make it 40% so 60% shows the model".
@@ -64,6 +68,8 @@ VARSAYILAN = {
     # Empty = not agreed: nothing is sent to the AI service.
     "Consent": "",
     "CodexConsent": "",
+    "HermesConsent": "",
+    "AgyConsent": "",
 }
 
 
@@ -204,6 +210,12 @@ def yaz(anahtar: str, deger) -> None:
 # says just "Opus" (the user's choice, 2026-12-22); the version that actually
 # answered is in the chat log.
 CODEX_MODELLER = {"gpt-6.2-sol": "Sol", "gpt-6.3-astra": "Astra"}
+HERMES_MODELLER = {"hermes": "Hermes"}
+AGY_MODELLER = {
+    "agy:gemini-4-neon": "Neon",
+    "agy:gemini-4-carbon": "Carbon",
+    "agy:gemini-4-hydrogen": "Hydrogen",
+}
 MODELLER = [
     ("opus", "Opus", "Opus (higher quality)",
      "Best for hard or many-part designs."),
@@ -211,6 +223,14 @@ MODELLER = [
      "Lighter on your plan. Good for simple parts and small changes."),
     *((key, name, key, "Uses your local Codex CLI session.")
       for key, name in CODEX_MODELLER.items()),
+    ("hermes", "Hermes", "Hermes (configured default)",
+     "Uses your local Hermes Agent CLI and its configured model/provider."),
+    ("agy:gemini-4-neon", "Neon", "Antigravity · Gemini Neon",
+     "Uses your local Antigravity CLI (agy) with Gemini 4 Neon."),
+    ("agy:gemini-4-carbon", "Carbon", "Antigravity · Gemini Carbon",
+     "Uses your local Antigravity CLI (agy) with Gemini 4 Carbon."),
+    ("agy:gemini-4-hydrogen", "Hydrogen", "Antigravity · Gemini Hydrogen",
+     "Uses your local Antigravity CLI (agy) with Gemini 4 Hydrogen."),
 ]
 
 
@@ -304,8 +324,45 @@ def modeli_ayarla(ad: str) -> None:
     yaz("Model", ad)
 
 
+def saglayici(ad: str | None = None) -> str:
+    m = model() if ad is None else ad
+    if m in CODEX_MODELLER:
+        return "codex"
+    if m in HERMES_MODELLER:
+        return "hermes"
+    if m in AGY_MODELLER:
+        return "antigravity"
+    return "claude"
+
+
 def codex_mi() -> bool:
-    return model() in CODEX_MODELLER
+    return saglayici() == "codex"
+
+
+def hermes_mi() -> bool:
+    return saglayici() == "hermes"
+
+
+def agy_mi() -> bool:
+    return saglayici() == "antigravity"
+
+
+def agy_model_adi(ad: str | None = None) -> str:
+    m = model() if ad is None else ad
+    return m.split(":", 1)[1] if m.startswith("agy:") else m
+
+
+def hermes_model() -> str:
+    return metin("HermesModel").strip()
+
+
+def hermes_provider() -> str:
+    return metin("HermesProvider").strip()
+
+
+def hermes_hedef_ayarla(model_adi: str, saglayici_adi: str = "") -> None:
+    yaz("HermesModel", (model_adi or "").strip())
+    yaz("HermesProvider", (saglayici_adi or "").strip())
 
 
 def efor() -> str:

@@ -134,7 +134,7 @@ class IzniGeriAl:
         return {
             "Pixmap": _ikon("kedicad.svg"),
             "MenuText": "Withdraw data-sharing consent",
-            "ToolTip": "Stop KediCAD from sending anything to either AI provider until "
+            "ToolTip": "Stop KediCAD from sending anything to any AI provider until "
                        "you agree again",
         }
 
@@ -146,9 +146,9 @@ class IzniGeriAl:
                   "until you agree again")
 
     def IsActive(self):
-        from . import config
+        from . import izin
 
-        return bool(config.metin("Consent") or config.metin("CodexConsent"))
+        return izin.herhangi_biri_verildi_mi()
 
 
 class Yedekler:

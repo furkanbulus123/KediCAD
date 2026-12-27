@@ -16,8 +16,10 @@ from .context import serializer
 from .execution import blocks
 from .execution.executor import CodeExecutor, kirp
 from .sohbet_log import SohbetGunlugu
-from .transport.transport import KaliciTransport, TurSonucu
+from .transport.antigravity import AgyTransport
 from .transport.codex import CodexTransport
+from .transport.hermes import HermesTransport
+from .transport.transport import KaliciTransport, TurSonucu
 
 
 # The marker the model uses to ask for a visual. The contract says "END
@@ -214,10 +216,17 @@ class ConversationController(QtCore.QObject):
         self.gunluk.oturum_ac(self.transport.oturum)
 
     def _transport_kur(self):
-        if config.codex_mi():
+        sag = config.saglayici()
+        if sag == "codex":
             self.transport = CodexTransport(self)
-            self.transport.oturum_hazir.connect(self.gunluk.codex_oturumu)
+            self.transport.oturum_hazir.connect(self.gunluk.oturum_guncelle)
             self.transport.giris_gerekli.connect(self._codex_sign_in)
+        elif sag == "hermes":
+            self.transport = HermesTransport(self)
+            self.transport.oturum_hazir.connect(self.gunluk.oturum_guncelle)
+        elif sag == "antigravity":
+            self.transport = AgyTransport(self)
+            self.transport.oturum_hazir.connect(self.gunluk.oturum_guncelle)
         else:
             self.transport = KaliciTransport(self)
         self.transport.tur_bitti.connect(self._turn_done)
@@ -1273,9 +1282,15 @@ class ConversationController(QtCore.QObject):
             self.gunluk.sistem(
                 f"CONTEXT COMPACTED ({compaction.get('tetik', 'auto')}): "
                 f"{before} -> {after} tokens")
+            sag_ad = {
+                "claude": "Claude Code",
+                "codex": "Codex",
+                "hermes": "Hermes",
+                "antigravity": "Antigravity",
+            }.get(config.saglayici(), "AI")
             self.mesaj.emit(
                 "sistem",
-                f"Claude Code summarised this chat to free space "
+                f"{sag_ad} summarised this chat to free space "
                 f"({_short_num(before)} → {_short_num(after)} tokens). "
                 f"Details of earlier turns may be lost; if the AI forgets a "
                 f"decision, remind it — or start a new chat for the next big "
@@ -1286,7 +1301,7 @@ class ConversationController(QtCore.QObject):
             self._compaction_note = True
             self._context_warned = True
             return
-        if (not self._context_warned and not config.codex_mi()
+        if (not self._context_warned and config.saglayici() == "claude"
                 and now >= config.BAGLAM_UYARI_ESIGI):
             self._context_warned = True
             self.gunluk.sistem(f"CONTEXT WARNING shown at {now} tokens")
@@ -1314,28 +1329,54 @@ class ConversationController(QtCore.QObject):
         # init and result fields were scanned), so the model's catalog value
         # is written as a constant — see config.BAGLAM_SINIRI. The used side
         # is a real measurement.
-        codex = turn.model in config.CODEX_MODELLER
-        limit = turn.ham.get("modelContextWindow") if codex else config.BAGLAM_SINIRI
-        if limit:
-            label = _short_num(limit) if codex else config.baglam_siniri_kisa()
-            parts.append(f"{_short_num(turn.tk_baglam)}/{label} context")
+        if turn.model in config.CODEX_MODELLER:
+            sag = "codex"
+        elif turn.model.startswith("claude"):
+            sag = "claude"
+        elif turn.model == "hermes":
+            sag = "hermes"
+        elif (f"agy:{turn.model}" in config.AGY_MODELLER
+              or any(turn.model.startswith(config.agy_model_adi(k))
+                     for k in config.AGY_MODELLER)):
+            sag = "antigravity"
+        else:
+            sag = config.saglayici()
+
+        if sag == "codex":
+            limit = turn.ham.get("modelContextWindow")
+            if limit:
+                parts.append(f"{_short_num(turn.tk_baglam)}/{_short_num(limit)} context")
+            tooltip = ["Codex CLI", f"Context: {turn.tk_baglam:,} tokens"]
+        elif sag == "hermes":
+            if turn.tk_baglam:
+                parts.append(f"{_short_num(turn.tk_baglam)} context")
+            tooltip = ["Hermes Agent CLI", f"Context: {turn.tk_baglam:,} tokens"]
+        elif sag == "antigravity":
+            if turn.tk_baglam:
+                parts.append(f"{_short_num(turn.tk_baglam)} context")
+            tooltip = ["Antigravity CLI (agy)", f"Context: {turn.tk_baglam:,} tokens"]
+        else:
+            limit = config.BAGLAM_SINIRI
+            if limit:
+                parts.append(f"{_short_num(turn.tk_baglam)}/{config.baglam_siniri_kisa()} context")
+            tooltip = [
+                "Runs through your Claude Code subscription "
+                "(drawn from its monthly Agent SDK credit).",
+                "",
+                f"Context: {turn.tk_baglam:,} / {config.BAGLAM_SINIRI:,} tokens",
+                "  (input + cache; output does not count)",
+                "  Limit is the model's catalog value - the CLI does not report it.",
+                f"  Claude Code summarises the chat by itself at about "
+                f"{config.OZETLEME_NOKTASI // 1000}k (measured);",
+                "  details of earlier turns can be lost then.",
+            ]
         # We don't write "0 code blocks": noise that carries no information,
         # the user was right to call it "what's that, delete it if it's
         # useless". It is meaningful when above zero.
         if block_count:
             parts.append(f"{block_count} code block" + ("s" if block_count > 1 else ""))
 
-        tooltip = (["Codex CLI", f"Context: {turn.tk_baglam:,} tokens"] if codex else [
-            "Runs through your Claude Code subscription "
-            "(drawn from its monthly Agent SDK credit).",
-            "",
-            f"Context: {turn.tk_baglam:,} / {config.BAGLAM_SINIRI:,} tokens",
-            "  (input + cache; output does not count)",
-            "  Limit is the model's catalog value - the CLI does not report it.",
-            f"  Claude Code summarises the chat by itself at about "
-            f"{config.OZETLEME_NOKTASI // 1000}k (measured);",
-            "  details of earlier turns can be lost then.",
-        ]) + [
+        tooltip += [
             "",
             "This turn:",
             f"  input            {turn.tk_girdi:>9,}",
