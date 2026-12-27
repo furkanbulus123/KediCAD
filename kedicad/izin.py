@@ -28,14 +28,37 @@ from . import config
 
 SERVIS = "Anthropic, through the Claude Code CLI installed on this computer"
 CODEX_SERVIS = "OpenAI, through the Codex CLI installed on this computer"
+HERMES_SERVIS = ("your configured inference provider, through the Hermes Agent "
+                 "CLI installed on this computer")
+AGY_SERVIS = ("Google Antigravity, through the Antigravity CLI (agy) "
+              "installed on this computer")
+
+_CONSENT_ANAHTAR = {
+    "claude": "Consent",
+    "codex": "CodexConsent",
+    "hermes": "HermesConsent",
+    "antigravity": "AgyConsent",
+}
+_SERVISLER = {
+    "claude": SERVIS,
+    "codex": CODEX_SERVIS,
+    "hermes": HERMES_SERVIS,
+    "antigravity": AGY_SERVIS,
+}
+_SAGLAYICI_AD = {
+    "claude": "Anthropic",
+    "codex": "OpenAI",
+    "hermes": "your Hermes inference provider",
+    "antigravity": "Google",
+}
 
 
 def _anahtar():
-    return "CodexConsent" if config.codex_mi() else "Consent"
+    return _CONSENT_ANAHTAR[config.saglayici()]
 
 
 def _servis():
-    return CODEX_SERVIS if config.codex_mi() else SERVIS
+    return _SERVISLER[config.saglayici()]
 
 # EVERY kind of data that leaves the machine. Derived from the code, not from
 # memory: conversation.gonder (request + attachments + belge_metni), gorunum
@@ -76,13 +99,18 @@ def ver() -> None:
 
 
 def geri_al() -> None:
-    config.yaz("Consent", "")
-    config.yaz("CodexConsent", "")
+    for anahtar in _CONSENT_ANAHTAR.values():
+        config.yaz(anahtar, "")
+
+
+def herhangi_biri_verildi_mi() -> bool:
+    return any(config.metin(anahtar) for anahtar in _CONSENT_ANAHTAR.values())
 
 
 def soru_metni() -> str:
     """The text of the consent dialog (plain text, also used in tests)."""
-    provider = "OpenAI" if config.codex_mi() else "Anthropic"
+    s = config.saglayici()
+    provider = _SAGLAYICI_AD[s]
     satirlar = [
         "KediCAD sends your requests to an AI service so it can answer them.",
         "",
@@ -93,11 +121,17 @@ def soru_metni() -> str:
     satirlar += ["  • " + t for t in VERI_TURLERI]
     satirlar += ["", "What is not sent:"]
     satirlar += ["  • " + t for t in GONDERILMEYENLER]
-    if config.codex_mi():
+    if s == "codex":
         satirlar += ["  • your personal Codex instructions and settings",
                      "",
                      "KediCAD has its own Codex sign-in. The first message opens "
                      "the sign-in page in your browser, once."]
+    elif s == "hermes":
+        satirlar += ["  • your personal Hermes rules, memory and skills "
+                     "(ignored via --ignore-rules; tools disabled)"]
+    elif s == "antigravity":
+        satirlar += ["  • local tool execution, file access or shell commands "
+                     "(denied in strict permission mode)"]
     satirlar += [
         "",
         "Code the assistant writes runs only when you press Run, or by itself "

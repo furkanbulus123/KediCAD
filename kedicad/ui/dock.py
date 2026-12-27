@@ -20,6 +20,7 @@ from PySide import QtCore, QtGui, QtWidgets
 from .. import config, izin, kayitlar, locate, log
 from ..context import serializer
 from ..conversation import ConversationController, _short_num
+from ..transport.hermes import hermes_modelleri
 from . import renk
 from .code_card import CodeCard
 from .ek_seridi import EkSeridi, MesajKutusu, birakilabilir
@@ -273,6 +274,7 @@ class KediCADPanel(QtWidgets.QWidget):
         d.setSpacing(6)
 
         d.addLayout(self._arac_cubugu())
+        d.addWidget(self._hermes_satiri())
         d.addWidget(self._konusma_alani(), 1)
         d.addLayout(self._giris_alani())
 
@@ -529,21 +531,151 @@ class KediCADPanel(QtWidgets.QWidget):
             kutu.setItemData(i, tam + "\n" + ipucu, QtCore.Qt.ToolTipRole)
             if deger == simdiki:
                 kutu.setCurrentIndex(i)
-        kutu.setToolTip("Opus and Sonnet use Claude. Sol and Astra use Codex.\n"
-                        "Switching providers starts a new chat.")
+        kutu.setToolTip(
+            "Opus/Sonnet: Claude · Sol/Astra: Codex · Hermes: Hermes CLI · "
+            "Neon/Carbon/Hydrogen: Antigravity.\n"
+            "Switching providers starts a new chat.")
         kutu.currentIndexChanged.connect(self._model_degisti)
         self.model_secici = kutu
         return kutu
 
     def _model_degisti(self, i: int) -> None:
-        onceki = config.codex_mi()
+        onceki = config.saglayici()
         config.modeli_ayarla(self.model_secici.itemData(i))
-        if onceki != config.codex_mi():
+        self._hermes_satirini_guncelle()
+        if onceki != config.saglayici():
             self.ctl.saglayici_degisti()
             self.mesaj_ekle("sistem", f"New chat with {self.model_secici.currentText()}. "
                             "Use History to resume an earlier chat.")
             return
         self._ayar_uygula("Model", self.model_secici.currentText())
+
+    _HERMES_OZEL = ("__custom__", "")
+
+    def _hermes_satiri(self) -> QtWidgets.QWidget:
+        """Contextual Hermes model/provider selector — hidden for other providers."""
+        kutu = QtWidgets.QWidget(self)
+        satir = QtWidgets.QHBoxLayout(kutu)
+        satir.setContentsMargins(0, 0, 0, 0)
+        satir.setSpacing(4)
+
+        etiket = QtWidgets.QLabel("Hermes model:")
+        renk.ton_ver(etiket, "soluk")
+        satir.addWidget(etiket)
+
+        secici = QtWidgets.QComboBox()
+        # Never widen the panel: elide long model names inside the available width.
+        secici.setSizeAdjustPolicy(
+            QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        secici.setMinimumContentsLength(10)
+        secici.setSizePolicy(QtWidgets.QSizePolicy.Expanding,
+                             QtWidgets.QSizePolicy.Fixed)
+        secici.setToolTip(
+            "Model or alias passed to Hermes CLI (-m / --provider).\n"
+            "Loaded from ~/.hermes/config.yaml. Switching after a chat has\n"
+            "started opens a new Hermes session.")
+        secici.currentIndexChanged.connect(self._hermes_model_degisti)
+        self.hermes_model_secici = secici
+        satir.addWidget(secici, 1)
+
+        yenile = QtWidgets.QToolButton()
+        yenile.setText("↻")
+        yenile.setAutoRaise(True)
+        yenile.setToolTip("Reload Hermes models from ~/.hermes/config.yaml")
+        yenile.clicked.connect(self._hermes_modellerini_yukle)
+        self.hermes_yenile_dugmesi = yenile
+        satir.addWidget(yenile)
+
+        self.hermes_satiri = kutu
+        self._hermes_son_secim = (config.hermes_model(), config.hermes_provider())
+        self._hermes_satirini_guncelle()
+        return kutu
+
+    def _hermes_satirini_guncelle(self) -> None:
+        satir = getattr(self, "hermes_satiri", None)
+        if satir is None:
+            return
+        acik = config.saglayici() == "hermes"
+        satir.setVisible(acik)
+        if acik:
+            self._hermes_modellerini_yukle()
+
+    def _hermes_modellerini_yukle(self) -> None:
+        secici = getattr(self, "hermes_model_secici", None)
+        if secici is None:
+            return
+        mevcut = (config.hermes_model(), config.hermes_provider())
+        ogeler = hermes_modelleri()
+        engel = secici.blockSignals(True)
+        try:
+            secici.clear()
+            secili = -1
+            for idx, oge in enumerate(ogeler):
+                veri = (oge["model"], oge["provider"])
+                secici.addItem(oge["etiket"], veri)
+                secici.setItemData(idx, oge["ipucu"], QtCore.Qt.ToolTipRole)
+                if veri == mevcut:
+                    secili = idx
+            if secili < 0 and (mevcut[0] or mevcut[1]):
+                m, p = mevcut
+                et = f"{m} · {p}" if p else m
+                idx = secici.count()
+                secici.addItem(et, mevcut)
+                secici.setItemData(idx, f"Custom Hermes target: {et}",
+                                   QtCore.Qt.ToolTipRole)
+                secili = idx
+            ozel_idx = secici.count()
+            secici.addItem("Custom…", self._HERMES_OZEL)
+            secici.setItemData(
+                ozel_idx,
+                "Enter any Hermes model id, alias, or provider/model.",
+                QtCore.Qt.ToolTipRole)
+            secici.setCurrentIndex(secili if secili >= 0 else 0)
+            self._hermes_son_secim = secici.currentData() or ("", "")
+        finally:
+            secici.blockSignals(engel)
+
+    def _hermes_model_degisti(self, i: int) -> None:
+        veri = self.hermes_model_secici.itemData(i)
+        if veri == self._HERMES_OZEL:
+            on_deger = self._hermes_son_secim[0]
+            if self._hermes_son_secim[1] and on_deger:
+                on_deger = f"{self._hermes_son_secim[1]}/{on_deger}"
+            girdi, tamam = QtWidgets.QInputDialog.getText(
+                self, "Hermes model",
+                "Enter a Hermes model, alias, or provider/model\n"
+                "(leave empty to use Hermes's configured default):",
+                text=on_deger)
+            if not tamam:
+                self._hermes_modellerini_yukle()
+                return
+            secilen = (girdi.strip(), "")
+            config.hermes_hedef_ayarla(*secilen)
+            self._hermes_modellerini_yukle()
+            veri = secilen
+        elif isinstance(veri, tuple) and len(veri) == 2:
+            if veri == self._hermes_son_secim:
+                return
+            config.hermes_hedef_ayarla(veri[0], veri[1])
+            self._hermes_son_secim = veri
+        else:
+            return
+
+        etiket = self.hermes_model_secici.currentText()
+        if getattr(self.ctl.transport, "_hermes_session", ""):
+            self.ctl.saglayici_degisti()
+            self.mesaj_ekle(
+                "sistem",
+                f"Hermes model: {etiket} — started a new chat. "
+                "Use History to resume an earlier chat.")
+        else:
+            self.mesaj_ekle(
+                "sistem",
+                f"Hermes model: {etiket} — applies from the next message.")
+            try:
+                self.ctl.gunluk.sistem(f"SETTING CHANGED — Hermes model: {etiket}")
+            except Exception:                                    # noqa: BLE001
+                pass
 
     def _efor_secici(self) -> QtWidgets.QComboBox:
         """AMOUNT OF THINKING — the real source of latency.
@@ -705,9 +837,12 @@ class KediCADPanel(QtWidgets.QWidget):
 
     def _karsilama(self) -> None:
         try:
-            s = "Codex CLI" if config.codex_mi() else "Claude " + locate.surum()
+            s = locate.saglayici_surum()
         except Exception:
             s = "not found"
+        etiket = config.model()
+        if config.hermes_mi() and config.hermes_model():
+            etiket = f"hermes ({config.hermes_model()})"
         # SHORT. There used to be seven lines here: subscription, document
         # protection, step-by-step work, stating assumptions. All true, but
         # none of it was needed AT THE FIRST MOMENT — the only thing the user
@@ -715,7 +850,7 @@ class KediCADPanel(QtWidgets.QWidget):
         # the welcome was eating half of the chat's first screen.
         self.mesaj_ekle(
             "sistem",
-            f"KediCAD ready · {config.model()} · {s}\n"
+            f"KediCAD ready · {etiket} · {s}\n"
             "Describe what you want — e.g. “make a 10 mm cube”.")
 
     # -- events ------------------------------------------------------------
@@ -1053,18 +1188,45 @@ class KediCADPanel(QtWidgets.QWidget):
 
     def _sohbeti_surdur(self, kayit) -> None:
         """Loads the chosen log: refreshes the screen, then hands over to the controller."""
-        codex = "-codex-" in kayit.oturum
-        if codex != config.codex_mi():
-            if codex:
+        hedef = kayitlar.saglayici_belirle(kayit.oturum)
+        if hedef != config.saglayici():
+            if hedef == "codex":
                 model = (kayit.model if kayit.model in config.CODEX_MODELLER
                          else next(iter(config.CODEX_MODELLER)))
+            elif hedef == "hermes":
+                model = next(iter(config.HERMES_MODELLER))
+            elif hedef == "antigravity":
+                ham = (kayit.model or "").strip()
+                if f"agy:{ham}" in config.AGY_MODELLER:
+                    model = f"agy:{ham}"
+                else:
+                    model = next(
+                        (k for k in config.AGY_MODELLER
+                         if ham.startswith(config.agy_model_adi(k))),
+                        next(iter(config.AGY_MODELLER)))
             else:
-                model = "sonnet" if "sonnet" in kayit.model.lower() else "opus"
+                model = ("sonnet" if "sonnet" in (kayit.model or "").lower()
+                         else "opus")
             config.modeli_ayarla(model)
             engel = self.model_secici.blockSignals(True)
             self.model_secici.setCurrentIndex(self.model_secici.findData(model))
             self.model_secici.blockSignals(engel)
+            self._hermes_satirini_guncelle()
             self.ctl.saglayici_degisti()
+        if hedef == "hermes" and getattr(self, "hermes_model_secici", None):
+            self._hermes_satirini_guncelle()
+            km = (kayit.model or "").strip()
+            if km and km != "hermes":
+                engel = self.hermes_model_secici.blockSignals(True)
+                try:
+                    for idx in range(self.hermes_model_secici.count()):
+                        v = self.hermes_model_secici.itemData(idx)
+                        if isinstance(v, tuple) and v[0] == km:
+                            self.hermes_model_secici.setCurrentIndex(idx)
+                            self._hermes_son_secim = v
+                            break
+                finally:
+                    self.hermes_model_secici.blockSignals(engel)
         # We DO NOT CLEAR the screen: "New chat" does not clear it either,
         # and wiping the stream would also take away the code cards run so
         # far. A system line is enough as a separator.
@@ -1154,7 +1316,8 @@ class KediCADPanel(QtWidgets.QWidget):
                 self.mesaj_ekle("sistem", "cancelling…")
         self.btn_gonder.setEnabled(not calisiyor)
         self.btn_iptal.setEnabled(calisiyor)
-        for widget in (self.model_secici, self.yeni_dugmesi, self.kayit_dugmesi):
+        for widget in (self.model_secici, self.yeni_dugmesi, self.kayit_dugmesi,
+                       self.hermes_model_secici, self.hermes_yenile_dugmesi):
             widget.setEnabled(durum == "bosta")
 
     def _calisma_sonucu(self, sonuc) -> None:

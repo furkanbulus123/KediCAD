@@ -1,8 +1,11 @@
 # Privacy
 
 KediCAD collects no telemetry. Opus and Sonnet use Anthropic through Claude Code.
-Sol and Astra use OpenAI through Codex CLI. FreeCAD asks for consent separately
-before sending the first request to each provider. Requests can include
+Sol and Astra use OpenAI through Codex CLI. Hermes uses your configured inference
+provider through the Hermes Agent CLI (`hermes`). Neon, Carbon and Hydrogen use
+Google Antigravity through the Antigravity CLI (`agy`). FreeCAD asks for
+consent separately before sending the first request to each provider. Requests
+can include
 
 - your messages,
 - images and text files you attach to a message, including files whose path you
@@ -31,8 +34,24 @@ and skills are not loaded. Shell, web search, browser and computer use, plugins
 and Codex telemetry are switched off, the sandbox is read-only, and tool approval
 requests are rejected.
 
-The applicable policy is [Anthropic's](https://www.anthropic.com/legal/privacy)
-or [OpenAI's](https://openai.com/policies/privacy-policy/), depending on the model.
+KediCAD's Hermes session runs with `--ignore-rules`, `-t ""` (all toolsets
+disabled), `--max-turns 1`, and `--source tool`. Your personal Hermes rules,
+memory and preloaded skills are not injected, and Hermes cannot invoke tools.
+The prompt is sent through a private `0600` temporary file inside the addon's
+private `.kedicad-tmp` directory and deleted as soon as the turn finishes.
+Headless `stream-json` mode in Hermes is text-only, so image attachments are
+not transmitted to Hermes.
+
+KediCAD's Antigravity (`agy`) session runs with `--disable-slash-commands` and
+per-session `--settings` set to `toolPermission: "strict"` with explicit deny
+rules for `read_file(*)`, `write_file(*)`, `command(*)`, `read_url(*)`,
+`execute_url(*)`, `download_url(*)` and `mcp(*)`. Headless `stream-json` input
+in `agy` is text-only, so image attachments are not transmitted to `agy`.
+
+The applicable policy is [Anthropic's](https://www.anthropic.com/legal/privacy),
+[OpenAI's](https://openai.com/policies/privacy-policy/),
+[Google's](https://policies.google.com/privacy), or your configured Hermes
+inference provider's, depending on the model.
 KediCAD keeps its own logs and backups in FreeCAD's user data folder
 (`%APPDATA%\FreeCAD\v1-1\KediCAD` on Windows,
 `~/.local/share/FreeCAD/v1-1/KediCAD` on Linux).

@@ -344,7 +344,7 @@ class KaliciTransport(ClaudeTransport):
         # NO CONSENT, NO REQUEST. The panel asks first (dock.gonder); this is
         # the second door, and the one that cannot be forgotten: every turn,
         # automatic ones included, comes through here (see izin.py).
-        if config.codex_mi() or not izin.verildi_mi():
+        if config.saglayici() != "claude" or not izin.verildi_mi():
             self.tur_basladi.emit()
             self._mesgul = True
             self._turu_iptal_et(izin.REDDEDILDI)

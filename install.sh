@@ -33,8 +33,11 @@ if [ "$found" -eq 0 ]; then
 fi
 
 PATH="$PATH:$HOME/.local/bin"
-if ! command -v claude >/dev/null && ! command -v codex >/dev/null; then
-    echo "Install Claude Code or Codex CLI and sign in before you use KediCAD."
+if ! command -v claude >/dev/null \
+        && ! command -v codex >/dev/null \
+        && ! command -v hermes >/dev/null \
+        && ! command -v agy >/dev/null; then
+    echo "Install Claude Code, Codex CLI, Hermes Agent CLI, or Antigravity CLI (agy) before you use KediCAD."
 fi
 [ "$problems" -eq 0 ] || exit 1
 echo "Restart FreeCAD and pick KediCAD from the workbench list."

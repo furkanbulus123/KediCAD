@@ -1,4 +1,4 @@
-"""Finds the claude and codex commands.
+"""Finds the claude, codex, hermes, and agy commands.
 
 Why the effort: on Windows, `claude` on PATH is usually a `.cmd` or `.ps1`
 shim. Handing that to QProcess opens a string of problems (`shell=True`,
@@ -29,6 +29,10 @@ _WINDOWS = os.name == "nt"
 
 _onbellek: Path | None = None
 _onbellek_denendi = False
+_hermes_onbellek: Path | None = None
+_hermes_denendi = False
+_agy_onbellek: Path | None = None
+_agy_denendi = False
 
 
 class BulunamadiHatasi(RuntimeError):
@@ -166,9 +170,160 @@ def codex_exe() -> Path:
     raise BulunamadiHatasi("Codex CLI not found. Check your installation and PATH.")
 
 
+def _ilk_satir(metin: str | None) -> str:
+    for satir in (metin or "").splitlines():
+        s = satir.strip()
+        if s:
+            return s
+    return ""
+
+
+def _hermes_adaylar() -> list[Path]:
+    a: list[Path] = []
+    try:
+        from . import config
+
+        elle = config.metin("HermesExe").strip().strip('"')
+        if elle:
+            a.append(Path(elle))
+    except Exception:
+        pass
+    ev = Path.home()
+    if not _WINDOWS:
+        a += _unix_adaylar("hermes")
+        a.append(ev / ".hermes" / "hermes-agent" / ".hermes" / "bin" / "hermes")
+        return list(dict.fromkeys(a))
+    for ad in ("hermes.exe", "hermes"):
+        yol = shutil.which(ad)
+        if yol:
+            a.append(Path(yol))
+    home = os.environ.get("USERPROFILE")
+    if home:
+        h = Path(home)
+        a.append(h / ".local" / "bin" / "hermes.exe")
+        a.append(h / ".hermes" / "hermes-agent" / ".hermes" / "Scripts" / "hermes.exe")
+    return list(dict.fromkeys(a))
+
+
+def _agy_adaylar() -> list[Path]:
+    a: list[Path] = []
+    try:
+        from . import config
+
+        elle = config.metin("AgyExe").strip().strip('"')
+        if elle:
+            a.append(Path(elle))
+    except Exception:
+        pass
+    ev = Path.home()
+    if not _WINDOWS:
+        a += _unix_adaylar("agy")
+        a.append(ev / ".gemini" / "antigravity" / "bin" / "agy")
+        a.append(ev / "Library" / "Application Support" / "Antigravity" / "bin" / "agy")
+        return list(dict.fromkeys(a))
+    for ad in ("agy.exe", "agy"):
+        yol = shutil.which(ad)
+        if yol:
+            a.append(Path(yol))
+    local_app = os.environ.get("LOCALAPPDATA")
+    if local_app:
+        a.append(Path(local_app) / "Programs" / "antigravity-cli" / "agy.exe")
+    home = os.environ.get("USERPROFILE")
+    if home:
+        a.append(Path(home) / ".local" / "bin" / "agy.exe")
+    return list(dict.fromkeys(a))
+
+
+def _calistirilabilir_mi(aday: Path) -> bool:
+    if not aday.is_file():
+        return False
+    return True if _WINDOWS else os.access(aday, os.X_OK)
+
+
+def hermes_exe(yeniden: bool = False) -> Path:
+    """Returns the path of the Hermes Agent CLI. Raises BulunamadiHatasi if not found."""
+    global _hermes_onbellek, _hermes_denendi
+    if yeniden:
+        _hermes_onbellek, _hermes_denendi = None, False
+    if _hermes_onbellek is not None:
+        return _hermes_onbellek
+    if _hermes_denendi:
+        raise BulunamadiHatasi(_HERMES_MESAJ)
+
+    _hermes_denendi = True
+    for aday in _hermes_adaylar():
+        if _calistirilabilir_mi(aday):
+            log.bilgi(f"hermes found: {aday}")
+            _hermes_onbellek = aday
+            return aday
+    raise BulunamadiHatasi(_HERMES_MESAJ)
+
+
+_HERMES_MESAJ = (
+    "Hermes Agent CLI not found.\n"
+    "  Is Hermes installed?  In a terminal:  hermes --version\n"
+    "  If it is installed but not found, put its full path in HermesExe:\n"
+    "  Tools > Edit parameters > BaseApp/Preferences/Mod/KediCAD"
+)
+
+
+def agy_exe(yeniden: bool = False) -> Path:
+    """Returns the path of the Antigravity CLI (agy). Raises BulunamadiHatasi if not found."""
+    global _agy_onbellek, _agy_denendi
+    if yeniden:
+        _agy_onbellek, _agy_denendi = None, False
+    if _agy_onbellek is not None:
+        return _agy_onbellek
+    if _agy_denendi:
+        raise BulunamadiHatasi(_AGY_MESAJ)
+
+    _agy_denendi = True
+    for aday in _agy_adaylar():
+        if _calistirilabilir_mi(aday):
+            log.bilgi(f"agy found: {aday}")
+            _agy_onbellek = aday
+            return aday
+    raise BulunamadiHatasi(_AGY_MESAJ)
+
+
+_AGY_MESAJ = (
+    "Antigravity CLI (agy) not found.\n"
+    "  Is Antigravity CLI installed?  In a terminal:  agy --version\n"
+    "  If it is installed but not found, put its full path in AgyExe:\n"
+    "  Tools > Edit parameters > BaseApp/Preferences/Mod/KediCAD"
+)
+
+
 def surum() -> str:
     """Version text to show the user; an explanation if not found."""
     try:
         return _dogrula(claude_exe()) or "unknown"
     except BulunamadiHatasi:
         return "not found"
+
+
+def hermes_surum() -> str:
+    try:
+        return _ilk_satir(_dogrula(hermes_exe())) or "unknown"
+    except BulunamadiHatasi:
+        return "not found"
+
+
+def agy_surum() -> str:
+    try:
+        return _ilk_satir(_dogrula(agy_exe())) or "unknown"
+    except BulunamadiHatasi:
+        return "not found"
+
+
+def saglayici_surum(saglayici: str | None = None) -> str:
+    from . import config
+
+    s = config.saglayici() if saglayici is None else saglayici
+    if s == "codex":
+        return "Codex CLI"
+    if s == "hermes":
+        return "Hermes " + hermes_surum()
+    if s == "antigravity":
+        return "Antigravity " + agy_surum()
+    return "Claude " + surum()

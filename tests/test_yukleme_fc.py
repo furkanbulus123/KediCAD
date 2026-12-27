@@ -99,6 +99,8 @@ yaz("5) PySide (QtCore) FreeCAD icinde")
 try:
     from PySide import QtCore  # noqa: F401
     kontrol("PySide shim calisiyor", True)
+    import kedicad.transport.antigravity  # noqa: F401
+    import kedicad.transport.hermes  # noqa: F401
     import kedicad.transport.process  # noqa: F401
     import kedicad.transport.transport  # noqa: F401
     kontrol("transport modulleri import edildi", True)
@@ -280,12 +282,13 @@ except Exception:
 yaz("5d2) Codex yalitimi ve tek seferlik giris")
 try:
     import json as _json
-    from kedicad import config as _ayar, izin as _izin
+    from kedicad import config as _ayar, izin as _izin, locate as _locate
     from kedicad.transport import codex as _cx
     _depo = {"Model": "gpt-6.2-sol"}          # GERCEK ayarlara yazilmasin
-    _asil = (_ayar.metin, _ayar.yaz)
+    _asil = (_ayar.metin, _ayar.yaz, _locate.codex_exe)
     _ayar.metin = lambda ad: _depo.get(ad, "")
     _ayar.yaz = lambda ad, d: _depo.__setitem__(ad, d)
+    _locate.codex_exe = lambda: _os.path.join(_os.sep, "fake", "codex")
     try:
         _izin.ver()
         _soru = _izin.soru_metni()
@@ -387,7 +390,7 @@ try:
                 "Start a new chat" in _k.biten[0].aciklama,
                 _k.biten[0].aciklama)
     finally:
-        _ayar.metin, _ayar.yaz = _asil
+        _ayar.metin, _ayar.yaz, _locate.codex_exe = _asil
 except Exception:
     kontrol("codex yalitimi", False, traceback.format_exc(limit=4))
 

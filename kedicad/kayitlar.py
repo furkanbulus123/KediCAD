@@ -31,6 +31,17 @@ _KULLANICI = re.compile(r"^--- USER\b.*$", re.MULTILINE)
 _ONBELLEK_BAYT = 4096
 
 
+def saglayici_belirle(oturum: str) -> str:
+    """Determines which provider owns a logged session id."""
+    if "-codex-" in (oturum or ""):
+        return "codex"
+    if "-hermes-" in (oturum or ""):
+        return "hermes"
+    if "-agy-" in (oturum or ""):
+        return "antigravity"
+    return "claude"
+
+
 class Kayit:
     """Summary of a single log file."""
 
@@ -54,7 +65,7 @@ class Kayit:
     def surdurulebilir(self) -> bool:
         """Without a session id `--resume` is impossible — the button stays disabled."""
         return (bool(self.oturum) and self.oturum != "nosession"
-                and not self.oturum.endswith("-codex-"))
+                and not self.oturum.endswith(("-codex-", "-hermes-", "-agy-")))
 
     def etiket(self) -> str:
         tarih = self.baslama.replace("T", " ")[:16] or self.dosya.stem
