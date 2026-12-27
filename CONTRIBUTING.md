@@ -22,6 +22,14 @@ Get-ChildItem tests\test_*_fc.py | ForEach-Object { & $fc $_.FullName }
 Get-Content tests\_son_*.txt | Select-String "BASARISIZ|basarisiz"
 ```
 
+On macOS:
+
+```sh
+FC=/Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd
+for t in tests/test_*_fc.py; do "$FC" "$t"; done
+grep -E "BASARISIZ|basarisiz" tests/_son_*.txt
+```
+
 Please make sure every suite reports 0 failures before opening a pull request.
 
 ## A few rules

@@ -112,6 +112,24 @@ class ClaudeProcess(QtCore.QObject):
         # the way the moment we run anything Python-related.
         for k in ("PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP"):
             o.remove(k)
+        if os.name != "nt":
+            # FreeCAD.app on macOS may expose bundled library search paths.
+            for k in ("DYLD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"):
+                o.remove(k)
+            # Apps launched from Finder/Dock/Spotlight lack user & Homebrew bins.
+            home = os.path.expanduser("~")
+            extra_bins = [
+                os.path.join(home, ".local", "bin"),
+                "/opt/homebrew/bin",
+                "/usr/local/bin",
+                os.path.join(home, ".npm-global", "bin"),
+            ]
+            current = o.value("PATH", "")
+            parts = [p for p in current.split(os.pathsep) if p]
+            for d in extra_bins:
+                if d not in parts:
+                    parts.append(d)
+            o.insert("PATH", os.pathsep.join(parts))
         o.insert("PYTHONIOENCODING", "utf-8")
         # The user's own CLAUDE.md files and auto-memory stay out of the
         # session (measured: the global ~/.claude/CLAUDE.md was being sent
