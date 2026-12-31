@@ -13,9 +13,10 @@ the same open document.
 
 | ![Planetary gear set](docs/gears.png) | ![Cut-away bearing block](docs/bearing.png) | ![Piston and crank mechanism](docs/engine.png) |
 |---|---|---|
-| Planetary gear set | Bearing block, cut open | Piston and crank mechanism |
+| **Planetary gear set** | **Bearing block, cut open** | **Piston and crank mechanism** |
+| *"Design a planetary gear set, module 1.5, 20 degree pressure angle, 12 mm thick: 18-tooth sun gear, three 18-tooth planets, 54-tooth internal ring gear with six M4 mounting holes in its rim, a three-arm carrier plate behind the planets with a pin through each planet, and an 8 mm input shaft through the sun. Use real involute teeth that mesh with a little backlash. The front must stay open so all the teeth are visible. Give the sun, planets, ring, carrier and shaft different realistic metal colours. It is for a catalogue picture, so make it look finished: chamfers, hubs, small details. Distance checks between gears are slow: check each meshing pair only once, at the end, with the volume of common()."* | *"Design a pillow block for a 6204 ball bearing (20 x 47 x 14 mm): a cast-style housing with a foot, two M10 bolt slots, ribs and a grease nipple, the bearing with inner ring, outer ring, cage and 8 balls, a 20 mm shaft with a keyway, and hex bolts with washers in the foot. Cut away the front quarter of the housing and of the outer ring so the balls are visible. Check that no parts overlap. Give the housing, rings, balls, cage, shaft and bolts different realistic colours. It is for a catalogue picture, so make it look finished: fillets, chamfers, small details."* | *"Design a single-cylinder engine crank mechanism: a 50 mm bore piston with three ring grooves, rings and a wrist pin, an I-beam connecting rod with a bolted big-end cap, a crankshaft with 44 mm stroke, two counterweights and main journals, and a finned cylinder that is cut in half so the piston is visible. Put the crank at 40 degrees after top dead centre and place every part exactly where the slider-crank geometry says. Check that no parts overlap. Give the parts different realistic metal colours. It is for a catalogue picture, so make it look finished: fillets, chamfers, bolts, small details."* |
 
-*Each one came from a single message with Full-auto, in 6 to 8 minutes. KediCAD measured the parts: none of them overlap.*
+*Each one came from the single message under it, with Full-auto, in 6 to 8 minutes. KediCAD measured the parts: none of them overlap.*
 
 ## Why I made it
 
