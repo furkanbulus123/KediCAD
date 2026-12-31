@@ -71,7 +71,7 @@ def _sayi(x) -> str:
     """
     try:
         v = float(x)
-        if v == 0:
+        if abs(v) < 1e-9:            # -9.8e-16 is a rounding leftover, not a size
             v = 0.0
         if abs(v) >= 10000:
             return f"{v:.0f}"
@@ -196,10 +196,16 @@ def _kendi_boyu(nesne):
         p = s.PrincipalProperties
         eksenler = [p["FirstAxisOfInertia"], p["SecondAxisOfInertia"],
                     p["ThirdAxisOfInertia"]]
+        if any(type(f.Surface).__name__ != "Plane" for f in s.Faces):
+            # Corners do not span a curved part: a cylinder has two, and an
+            # upright one was measured as "30 x 0 x 0, TILTED". Turn it onto
+            # its own axes and take the exact box.
+            x, y, z = eksenler
+            k = gercek_kutu(s.transformed(App.Matrix(
+                x.x, x.y, x.z, 0, y.x, y.y, y.z, 0, z.x, z.y, z.z, 0,
+                0, 0, 0, 1)))
+            return (k.XLength, k.YLength, k.ZLength)
         noktalar = [v.Point for v in s.Vertexes]
-        if len(noktalar) < 2:
-            kose, _ = s.tessellate(0.5)
-            noktalar = list(kose)
         if not noktalar:
             return None
         boy = []
@@ -244,8 +250,11 @@ def olc(nesne=None, yaz: bool = True) -> dict:
         hizali = sorted([b.XLength, b.YLength, b.ZLength])
         oz = sorted(kendi)
         d["kendi_boy"] = tuple(kendi)
-        if any(abs(x - y) > max(0.02 * max(x, y, 1e-9), 0.1)
-               for x, y in zip(hizali, oz)):
+        # The own box must also be SMALLER: the inertia axes of an upright L
+        # profile are skewed, and its box along them is only bigger.
+        if (math.prod(oz) < 0.98 * math.prod(hizali)
+                and any(abs(x - y) > max(0.02 * max(x, y, 1e-9), 0.1)
+                        for x, y in zip(hizali, oz))):
             d["yatik"] = True
             satir.append(f"(TILTED — along its own axes {_sayi(oz[2])}x"
                          f"{_sayi(oz[1])}x{_sayi(oz[0])} mm)")
@@ -821,14 +830,73 @@ _KESIT_ESIGI = 1e-6
 _TEMAS_ESIGI = 1e-7
 
 
-def _bbox_kesisiyor_mu(a, b, pay: float = 0.0) -> bool:
+def _hatirla(hafiza, ad: str, o, hesapla):
+    """`hesapla(o)`, once per object for the length of one scan.
+
+    A scan asks for the same object's box in every pair. `hafiza` is a dict
+    owned by the scan (the document cannot change under it); None = no memory.
+    """
+    if hafiza is None:
+        return hesapla(o)
+    anahtar = (ad, id(o.Document), o.Name)
+    if anahtar not in hafiza:
+        hafiza[anahtar] = hesapla(o)
+    return hafiza[anahtar]
+
+
+def _cift_bedeli(a, b, hafiza) -> int:
+    """How slow the pair will be: a boolean grows with the faces of both.
+
+    Cheap pairs are measured first. In document order one pair of gears used
+    up the time limit and the forty bolts behind it were never looked at.
+    """
+    def yuz(o):
+        s = _hatirla(hafiza, "sekil", o, _dunya_sekli)
+        if s is not None:
+            return len(s.Faces)
+        m = _mesh_al(o)
+        return m.CountFacets // 1000 if m is not None else 0
+    return ((_hatirla(hafiza, "yuz", a, yuz) + 1)
+            * (_hatirla(hafiza, "yuz", b, yuz) + 1))
+
+
+# Control points of the spline faces. MEASURED: a 12 mm M8 thread has 4878,
+# the densest part of the example models 1088.
+_AGIR_KUTUP = 2000
+
+
+def _arkaya_mi(a, b, hafiza=None) -> bool:
+    """True if this ONE pair would freeze the window: thread against thread.
+
+    The time limit is looked at between pairs, so it cannot stop a pair that
+    is slow by itself. MEASURED: M8 screw x nut, 42 faces each, takes 4-8 s
+    in FreeCAD 1.1 and 30-40 s in 26.3. arka_olcum.py measures it instead;
+    without `freecadcmd` it is measured here, as before.
+    """
+    def kutup(o):
+        s = _hatirla(hafiza, "sekil", o, _dunya_sekli)
+        return sum(f.Surface.NbUPoles * f.Surface.NbVPoles
+                   for f in (s.Faces if s is not None else ())
+                   if type(f.Surface).__name__ == "BSplineSurface")
+    try:
+        if min(_hatirla(hafiza, "kutup", o, kutup)
+               for o in (a, b)) < _AGIR_KUTUP:
+            return False
+        from .. import arka_olcum
+        return bool(arka_olcum.freecadcmd())
+    except Exception:                                            # noqa: BLE001
+        return False
+
+
+def _bbox_kesisiyor_mu(a, b, pay: float = 0.0, hafiza=None) -> bool:
     """Do the two objects' bounding boxes overlap. A CHEAP pre-filter.
 
     Why it is needed: n objects give n*(n-1)/2 pairs and every boolean call
     is expensive in OCC. A 52-object document means 1326 pairs; the bbox
     test drops the vast majority in microseconds.
     """
-    ka, kb = _dunya_kutusu(a), _dunya_kutusu(b)
+    ka = _hatirla(hafiza, "kutu", a, _dunya_kutusu)
+    kb = _hatirla(hafiza, "kutu", b, _dunya_kutusu)
     if ka is None or kb is None:
         return True              # if we don't know we don't drop, let measuring decide
     return not (ka.XMax + pay < kb.XMin or kb.XMax + pay < ka.XMin
@@ -885,7 +953,7 @@ def _kalinlik(ka, kb) -> float:
                min(ka.ZMax, kb.ZMax) - max(ka.ZMin, kb.ZMin))
 
 
-def _kutular_yalniz_degiyor_mu(a, b) -> bool:
+def _kutular_yalniz_degiyor_mu(a, b, hafiza=None) -> bool:
     """True when the two boxes meet only in a ZERO-THICKNESS slab.
 
     Then the shapes cannot pass through each other — at most they touch —
@@ -899,13 +967,15 @@ def _kutular_yalniz_degiyor_mu(a, b) -> bool:
     thinner — so a real overlap is never skipped. Under a rotation the box
     grows too, in the same safe direction.
     """
-    ka, kb = _dunya_kutusu(a), _dunya_kutusu(b)
+    ka = _hatirla(hafiza, "kutu", a, _dunya_kutusu)
+    kb = _hatirla(hafiza, "kutu", b, _dunya_kutusu)
     if ka is None or kb is None:
         return False
     try:
         if _kalinlik(ka, kb) > _TEMAS_KALINLIGI:
             return False
-        ka, kb = _kesin_dunya_kutusu(a), _kesin_dunya_kutusu(b)
+        ka = _hatirla(hafiza, "kesin", a, _kesin_dunya_kutusu)
+        kb = _hatirla(hafiza, "kesin", b, _kesin_dunya_kutusu)
         if ka is None or kb is None:
             return False
         return _kalinlik(ka, kb) <= _TEMAS_KALINLIGI
@@ -960,7 +1030,98 @@ def _egri_ici_geciyor_mu(kesit, sa, sb) -> bool:
     return False
 
 
-def _cift_olc(a, b, mesafe_olc: bool = True) -> dict:
+def _ucgenler(o):
+    """(closed triangles in document coordinates, "") or (None, why not)."""
+    from . import ag_kesisim
+
+    np = _np()
+    if np is None:
+        return None, "numpy is missing"
+    m = _dunya_meshi(o)
+    if m is not None:
+        if not m.CountFacets:
+            return None, f"{o.Name} is empty"
+        if not m.isSolid():
+            return None, f"{o.Name} is an open mesh, it has no inside"
+        if m.CountFacets > ag_kesisim.AZAMI_UCGEN:
+            return None, f"{o.Name} has {m.CountFacets} triangles"
+        noktalar, yuzler = m.Topology
+    else:
+        s = _dunya_sekli(o)
+        if s is None or not _kati_mi(s):
+            return None, f"{o.Name} is not a solid"
+        noktalar, yuzler = s.tessellate(0.05)
+    return ag_kesisim.hazirla(np, noktalar, yuzler), ""
+
+
+def _ag_cifti(a, b, d: dict, mesafe_olc: bool, hafiza) -> dict:
+    """The pair has a mesh in it: no booleans, see ag_kesisim.py."""
+    from . import ag_kesisim
+
+    ad_a, ad_b = d["a"], d["b"]
+    ka, kb = _dunya_kutusu(a), _dunya_kutusu(b)
+    yakin = ka is None or kb is None or _kalinlik(ka, kb) > -_TEMAS_KALINLIGI
+    if yakin:
+        r = neden = None
+        for o in (a, b):
+            ucgen, neden = _hatirla(hafiza, "ucgen", o, _ucgenler)
+            if neden:
+                break
+        if not neden:
+            try:
+                np = _np()
+                A = _hatirla(hafiza, "ucgen", a, _ucgenler)[0]
+                B = _hatirla(hafiza, "ucgen", b, _ucgenler)[0]
+                r = ag_kesisim.olc(np, A, B)
+            except Exception as e:                               # noqa: BLE001
+                neden = f"the mesh test failed ({type(e).__name__})"
+        if r is None:
+            # Never a distance here: measured between POINTS, two cubes 7 mm
+            # deep inside each other came out as "5.2 mm apart".
+            d["calismadi"] = True
+            d["hukum"] = "not measured"
+            d["mesafe"] = float("nan")
+            d["satir"] = (f"{ad_a} <-> {ad_b}: pass-through test NOT RUN — "
+                          f"{neden}. Their boxes meet, so they may intersect")
+            return d
+        if r["kalinlik"] > ag_kesisim.PAY:
+            d["gecis"] = True
+            d["hukum"] = "INTERSECTS"
+            d["mesafe"] = 0.0
+            d["hacim"] = r["hacim"]
+            ha, hb = (abs(ag_kesisim.hacim(np, x)) for x in (A, B))
+            kucuk, ad = min((ha, ad_a), (hb, ad_b))
+            d["oran"] = min(1.0, r["hacim"] / kucuk) if kucuk else 0.0
+            d["oran_nesne"] = ad
+            d["kopya"] = d["oran"] > 0.97 and kucuk > 0.97 * max(ha, hb)
+            yer = ", ".join(_sayi(round(float(x), 1)) for x in r["yer"])
+            pay = (f"{ad} FULLY BURIED" if d["oran"] >= 0.98 else
+                   f"{d['oran'] * 100:.0f}% of {ad}'s volume"
+                   if d["oran"] >= 0.01 else
+                   f"less than 1% of {ad}'s volume")
+            d["satir"] = (f"{ad_a} x {ad_b}: INTERSECTS — common volume about "
+                          f"{_sayi(float('%.3g' % r['hacim']))} mm3, about {r['kalinlik']:.2g} mm "
+                          f"thick at ({yer}), {pay} (measured on the mesh)")
+            if d["kopya"]:
+                d["satir"] += "; same place and size, one may be a copy"
+            return d
+        if r["temas"]:
+            d["hukum"] = "touching"
+            d["mesafe"] = 0.0
+            d["satir"] = (f"{ad_a} <-> {ad_b}: touching — any overlap is "
+                          f"thinner than {ag_kesisim.PAY} mm, the rounding of "
+                          f"the mesh")
+            return d
+    m = mesafe(a, b, yaz=False) if mesafe_olc else None
+    d["mesafe"] = m["mesafe"] if m else float("nan")
+    d["hukum"] = "apart" if m else "not intersecting"
+    d["satir"] = (f"{ad_a} <-> {ad_b}: does NOT pass through"
+                  + (f", at most {_sayi(d['mesafe'])} mm apart (between "
+                     f"mesh points)" if m else ""))
+    return d
+
+
+def _cift_olc(a, b, mesafe_olc: bool = True, hafiza=None) -> dict:
     """Measurement for one pair — the right test is chosen by shape KIND.
 
     MEASURED in a real session and measured again here with real OCC
@@ -968,7 +1129,8 @@ def _cift_olc(a, b, mesafe_olc: bool = True) -> dict:
 
       solid x solid     -> `common().Volume`. For two boxes TOUCHING side by
                            side the volume is 0 but `section()` gives 40 mm;
-                           so section MISLEADS in this case, volume does not.
+                           so section MISLEADS in this case, volume does not,
+                           and section is not run at all.
       solid x surface   -> `common()` returns an AREA; but it also returns
                            area when the surface lies exactly on one of the
                            solid's faces (measured: 100 mm2 in both cases).
@@ -978,7 +1140,13 @@ def _cift_olc(a, b, mesafe_olc: bool = True) -> dict:
                            passing through, we check whether the curve lies
                            on the BOUNDARY of both (see _egri_ici_geciyor_mu).
 
-    `distToShape` is measured in every case: it answers "do they touch".
+    `distToShape` answers "do they touch". It is by far the slowest of the
+    three (sun x planet gear: 1.8 s against 0.4 s for `common`), so it runs
+    last and not at all when the parts already share volume.
+
+    A test that FAILED is not a clean result: then "calismadi" is set and the
+    line says NOT RUN. (A failed `common` used to count as volume 0, i.e.
+    "does NOT pass through".)
 
     Returns: {"hukum", "mesafe", "hacim", "kesit_uzunluk", "satir", "gecis"}
 
@@ -989,54 +1157,55 @@ def _cift_olc(a, b, mesafe_olc: bool = True) -> dict:
     1.5 s, section 0.8 s. The scan only reports pass-throughs, so the
     distance was 98% of its cost and none of its output.
     """
-    sa, sb = _dunya_sekli(a), _dunya_sekli(b)
+    sa = _hatirla(hafiza, "sekil", a, _dunya_sekli)
+    sb = _hatirla(hafiza, "sekil", b, _dunya_sekli)
     ad_a = getattr(a, "Name", "a")
     ad_b = getattr(b, "Name", "b")
     d: dict = {"a": ad_a, "b": ad_b, "hacim": 0.0, "kesit_uzunluk": 0.0,
                "gecis": False}
 
     if sa is None or sb is None:
-        # Mesh side: NO common/section. Only distance can be measured and
-        # that is SAID — the "do not make up what you could not measure" rule.
-        m = mesafe(a, b, yaz=False)
-        if not m:
-            d["hukum"] = "not measured"
-            d["mesafe"] = float("nan")
-            d["satir"] = f"{ad_a} <-> {ad_b}: not measured (neither shape nor mesh)"
-            return d
-        d["mesafe"] = m.get("mesafe", 0.0)
-        d["hukum"] = "touching" if d["mesafe"] < _TEMAS_ESIGI else "apart"
-        d["satir"] = (f"{ad_a} <-> {ad_b}: {_sayi(d['mesafe'])} mm "
-                      f"(mesh — pass-through test NOT RUN, distance only)")
+        return _ag_cifti(a, b, d, mesafe_olc, hafiza)
+
+    kati_a = _hatirla(hafiza, "kati", a, lambda _: _kati_mi(sa))
+    kati_b = _hatirla(hafiza, "kati", b, lambda _: _kati_mi(sb))
+    iki_kati = kati_a and kati_b
+    yalniz_hacim = not mesafe_olc and iki_kati
+
+    ortak = kesit = hata = None
+    try:
+        ortak = sa.common(sb)
+        d["hacim"] = float(ortak.Volume)
+        d["ortak_alan"] = float(ortak.Area)
+    except Exception as e:                                       # noqa: BLE001
+        d["hacim"] = d["ortak_alan"] = 0.0
+        if kati_a or kati_b:
+            hata = e
+    if not iki_kati:
+        try:
+            kesit = sa.section(sb)
+            d["kesit_uzunluk"] = float(sum(e.Length for e in kesit.Edges))
+        except Exception as e:                                   # noqa: BLE001
+            if not (kati_a or kati_b):
+                hata = e
+    if hata is not None:
+        d["calismadi"] = True
+        d["hukum"] = "not measured"
+        d["mesafe"] = float("nan")
+        d["satir"] = (f"{ad_a} <-> {ad_b}: pass-through test NOT RUN — "
+                      f"FreeCAD could not intersect them "
+                      f"({type(hata).__name__}); check both with health()")
         return d
 
-    kati_a, kati_b = _kati_mi(sa), _kati_mi(sb)
-    yalniz_hacim = not mesafe_olc and kati_a and kati_b
-
-    if yalniz_hacim:
+    if iki_kati and d["hacim"] > _HACIM_ESIGI:
+        d["mesafe"] = 0.0
+    elif yalniz_hacim:
         d["mesafe"] = float("nan")
     else:
         try:
             d["mesafe"] = float(sa.distToShape(sb)[0])
         except Exception:                                        # noqa: BLE001
             d["mesafe"] = float("nan")
-
-    ortak = None
-    try:
-        ortak = sa.common(sb)
-        d["hacim"] = float(getattr(ortak, "Volume", 0.0) or 0.0)
-        d["ortak_alan"] = float(getattr(ortak, "Area", 0.0) or 0.0)
-    except Exception:                                            # noqa: BLE001
-        d["hacim"] = 0.0
-        d["ortak_alan"] = 0.0
-
-    kesit = None
-    if not yalniz_hacim:
-        try:
-            kesit = sa.section(sb)
-            d["kesit_uzunluk"] = float(sum(e.Length for e in kesit.Edges))
-        except Exception:                                        # noqa: BLE001
-            d["kesit_uzunluk"] = 0.0
 
     nasil: list[str] = []
     if kati_a and kati_b:
@@ -1113,7 +1282,11 @@ def _cift_olc(a, b, mesafe_olc: bool = True) -> dict:
     elif d["mesafe"] < _TEMAS_ESIGI:
         d["hukum"] = "touching"
         d["satir"] = (f"{ad_a} <-> {ad_b}: touching (0 mm) — does NOT pass "
-                      f"through (no common volume, no intersection curve)")
+                      f"through")
+    elif d["mesafe"] != d["mesafe"]:
+        d["hukum"] = "not intersecting"
+        d["satir"] = (f"{ad_a} <-> {ad_b}: does NOT pass through "
+                      f"(distance could not be measured)")
     else:
         d["hukum"] = "apart"
         d["satir"] = f"{ad_a} <-> {ad_b}: {_sayi(d['mesafe'])} mm apart"
@@ -1156,13 +1329,36 @@ def bildirilen_gecisleri_sifirla() -> None:
     must see it again.
     """
     _bildirilen_gecisler.clear()
+    _ertelenen.clear()
+
+
+# Pairs the TIME LIMIT left out in this block; arka_olcum.py measures them in
+# a separate FreeCAD. Names, not objects: a deleted object must not be held.
+_ertelenen: dict = {}
+
+
+def ertele(a, b) -> None:
+    if _sekil_al(a) is not None and _sekil_al(b) is not None:
+        _ertelenen[tuple(sorted((a.Name, b.Name)))] = (a.Name, b.Name)
+
+
+def ertelenmedi(a, b) -> None:
+    """Measured after all, by a later check of the same block."""
+    _ertelenen.pop(tuple(sorted((a.Name, b.Name))), None)
+
+
+def ertelenenler() -> list:
+    return list(_ertelenen.values())
 
 
 def gecis_bildirildi_mi(ad_a: str, ad_b: str) -> bool:
     return tuple(sorted((ad_a, ad_b))) in _bildirilen_gecisler
 
 
-def cakisma_kontrol(*nesneler, odak=None, sure_butcesi: float = 2.0,
+_CALISMAYAN_AZAMI = 5
+
+
+def cakisma_kontrol(*nesneler, odak=None, sure_butcesi: float = 6.0,
                     yaz: bool = True) -> dict:
     """Measures whether the given objects pass THROUGH EACH OTHER.
 
@@ -1193,10 +1389,13 @@ def cakisma_kontrol(*nesneler, odak=None, sure_butcesi: float = 2.0,
     EXPLICITLY, no filtering happens: we measure what is asked, we do not
     censor it.
 
-    Pairs are first filtered by BBOX (see _bbox_kesisiyor_mu), then all
-    three measurements run (see _cift_olc). If the time budget runs out it
-    STOPS and writes how many pairs were not checked — the same honesty
-    rule as the verification layer.
+    Pairs are first filtered by BBOX (see _bbox_kesisiyor_mu), then measured
+    (see _cift_olc). If the time budget runs out it STOPS and writes how many
+    pairs were not checked — the same honesty rule as the verification layer.
+
+    THE DISTANCE is only measured when exactly two objects are asked about.
+    It decides nothing about passing through and was most of the cost: 21 s
+    against 1 s for a sun gear inside its ring gear.
 
     "Touching" IS NOT A DEFECT and is not reported as one: in real models a
     sail touches the mast and a rail touches the hull on purpose (so as not
@@ -1242,12 +1441,14 @@ def cakisma_kontrol(*nesneler, odak=None, sure_butcesi: float = 2.0,
                 "satir": satir}
 
     t0 = time.time()
+    hafiza: dict = {}
+    yalniz_ikisi = len(nesneler) == 2 and odak is None
     ciftler: list[dict] = []
     gecisler: list[dict] = []
+    calismayan: list[dict] = []
     degenler = 0
     elenen = 0
     bakilmayan = 0
-    toplam = 0
 
     # With ODAK the pair count is n-1, not n(n-1)/2: pairs that do not
     # involve the asked object do not eat the budget.
@@ -1258,24 +1459,39 @@ def cakisma_kontrol(*nesneler, odak=None, sure_butcesi: float = 2.0,
                for i in range(len(adaylar))
                for j in range(i + 1, len(adaylar))]
 
+    toplam = len(ham)
+    if not yalniz_ikisi:
+        yakin = []
+        for a, b in ham:
+            if not _bbox_kesisiyor_mu(a, b, hafiza=hafiza):
+                elenen += 1
+            elif _kutular_yalniz_degiyor_mu(a, b, hafiza):
+                degenler += 1
+            else:
+                yakin.append((a, b))
+        ham = sorted(yakin, key=lambda c: _cift_bedeli(*c, hafiza))
+
     for a, b in ham:
-        toplam += 1
-        if time.time() - t0 > sure_butcesi:
+        if not yalniz_ikisi and (time.time() - t0 > sure_butcesi
+                                 or _arkaya_mi(a, b, hafiza)):
             bakilmayan += 1
+            if yaz:
+                ertele(a, b)
             continue
-        if not _bbox_kesisiyor_mu(a, b):
-            elenen += 1
-            continue
-        d = _cift_olc(a, b)
+        d = _cift_olc(a, b, mesafe_olc=yalniz_ikisi, hafiza=hafiza)
+        ertelenmedi(a, b)
         ciftler.append(d)
         if d.get("gecis"):
             gecisler.append(d)
+        elif d.get("calismadi"):
+            calismayan.append(d)
         elif d.get("hukum") == "touching":
             degenler += 1
 
     sonuc = {"ciftler": ciftler, "gecisler": gecisler,
              "bakilan_cift": len(ciftler), "toplam_cift": toplam,
-             "bakilmayan": bakilmayan, "sure_sn": time.time() - t0}
+             "bakilmayan": bakilmayan, "calismayan": calismayan,
+             "sure_sn": time.time() - t0}
 
     bas = f"check_overlap — "
     if odak is not None:
@@ -1291,14 +1507,25 @@ def cakisma_kontrol(*nesneler, odak=None, sure_butcesi: float = 2.0,
     satirlar = [bas + f", {sonuc['sure_sn']:.2f} s"]
     for d in gecisler:
         satirlar.append("  " + d["satir"])
-    if not gecisler:
-        satirlar.append("  NO INTERSECTING PAIRS.")
-    if degenler:
-        satirlar.append(f"  touching (0 mm) pairs: {degenler} — not a defect, "
-                        f"may be intentional contact")
+    if not gecisler and yalniz_ikisi:
+        satirlar.append("  " + ciftler[0]["satir"])
+    elif not gecisler:
+        # Only what was measured may be called clean.
+        satirlar.append("  NO INTERSECTING PAIRS." if not calismayan
+                        and not bakilmayan else
+                        "  no intersections among the pairs measured")
+    if degenler and not yalniz_ikisi:
+        satirlar.append(f"  pairs that at most touch: {degenler} — not a "
+                        f"defect, may be intentional contact")
+    if not yalniz_ikisi:
+        satirlar += ["  " + d["satir"]
+                     for d in calismayan[:_CALISMAYAN_AZAMI]]
+        if len(calismayan) > _CALISMAYAN_AZAMI:
+            satirlar.append(f"  NOT RUN: {len(calismayan) - _CALISMAYAN_AZAMI}"
+                            f" more pairs like these")
     if bakilmayan:
         satirlar.append(f"  NOT RUN: {bakilmayan} pairs (time limit "
-                        f"{sure_butcesi:g} s exceeded)")
+                        f"{sure_butcesi:g} s)")
     sonuc["satir"] = "\n".join(satirlar)
     if yaz:
         print(sonuc["satir"])
