@@ -35,7 +35,8 @@ The applicable policy is [Anthropic's](https://www.anthropic.com/legal/privacy)
 or [OpenAI's](https://openai.com/policies/privacy-policy/), depending on the model.
 KediCAD keeps its own logs and backups in FreeCAD's user data folder
 (`%APPDATA%\FreeCAD\v1-1\KediCAD` on Windows,
-`~/.local/share/FreeCAD/v1-1/KediCAD` on Linux).
+`~/.local/share/FreeCAD/<version>/KediCAD` on Linux,
+`~/Library/Application Support/FreeCAD/<version>/KediCAD` on macOS).
 
 - `LOG\` — plain-text chat logs (open them with the **History** button in the panel)
 - `backups\` — a copy of your document saved before the first AI change

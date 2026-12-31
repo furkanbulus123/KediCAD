@@ -1,5 +1,5 @@
 #!/bin/sh
-# KediCAD installer for Linux: links this folder into FreeCAD's Mod directory.
+# KediCAD installer for Linux and macOS: links this folder into FreeCAD's Mod directory.
 # Nothing is copied, so after "git pull" FreeCAD loads the new version.
 #
 # FreeCAD 1.1 and newer keep one folder per version (v1-1, v26-3, ...) and
@@ -7,8 +7,11 @@
 # does not matter where FreeCAD itself is installed.
 set -eu
 
-here=$(dirname -- "$(readlink -f -- "$0")")
-data="${XDG_DATA_HOME:-$HOME/.local/share}/FreeCAD"
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+case "$(uname -s)" in
+    Darwin) data="$HOME/Library/Application Support/FreeCAD" ;;
+    *)      data="${XDG_DATA_HOME:-$HOME/.local/share}/FreeCAD" ;;
+esac
 found=0
 problems=0
 
@@ -32,7 +35,7 @@ if [ "$found" -eq 0 ]; then
     exit 1
 fi
 
-PATH="$PATH:$HOME/.local/bin"
+PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
 if ! command -v claude >/dev/null && ! command -v codex >/dev/null; then
     echo "Install Claude Code or Codex CLI and sign in before you use KediCAD."
 fi

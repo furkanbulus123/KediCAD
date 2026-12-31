@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import os
+import sys
 import time
 
 from PySide import QtCore, QtGui, QtWidgets
@@ -641,8 +642,9 @@ class KediCADPanel(QtWidgets.QWidget):
         self.giris = MesajKutusu(self.serit)
         self.giris.textChanged.connect(
             lambda: self.serit.metni_tara(self.giris.toPlainText()))
+        kisayol = "⌘+Enter" if sys.platform == "darwin" else "Ctrl+Enter"
         self.giris.setPlaceholderText(
-            "What do you want to build?   (Ctrl+Enter to send)")
+            f"What do you want to build?   ({kisayol} to send)")
         self.giris.setFixedHeight(64)
         self.giris.installEventFilter(self)
 
@@ -728,10 +730,13 @@ class KediCADPanel(QtWidgets.QWidget):
     def eventFilter(self, nesne, olay):
         if (nesne is self.giris
                 and olay.type() == QtCore.QEvent.KeyPress
-                and olay.key() in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter)
-                and olay.modifiers() & QtCore.Qt.ControlModifier):
-            self.gonder()
-            return True
+                and olay.key() in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter)):
+            mask = (QtCore.Qt.ControlModifier | QtCore.Qt.MetaModifier
+                    if sys.platform == "darwin"
+                    else QtCore.Qt.ControlModifier)
+            if olay.modifiers() & mask:
+                self.gonder()
+                return True
         return super().eventFilter(nesne, olay)
 
     def gonder(self) -> None:

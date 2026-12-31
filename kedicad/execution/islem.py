@@ -851,19 +851,31 @@ def _font_bul(font: str = "") -> str:
     if font and os.path.isfile(font):
         return font
     dizinler = [os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"),
-                "/Library/Fonts"]
+                "/Library/Fonts", "/System/Library/Fonts/Supplemental",
+                "/System/Library/Fonts", os.path.expanduser("~/Library/Fonts")]
     for d in dizinler:
         for ad in _FONT_ADAYLARI:
             yol = os.path.join(d, ad)
             if os.path.isfile(yol):
                 return yol
-    # Every Linux distribution sorts its fonts into different subfolders.
+    # Linux distributions and macOS sort system fonts across subfolders with
+    # varying filename casing (e.g. /System/Library/Fonts/Supplemental/Arial.ttf).
     bulunan = {}
-    for kok in ("/usr/share/fonts", os.path.expanduser("~/.local/share/fonts")):
+    kokler = (
+        "/System/Library/Fonts",
+        "/Library/Fonts",
+        os.path.expanduser("~/Library/Fonts"),
+        "/usr/share/fonts",
+        os.path.expanduser("~/.local/share/fonts"),
+    )
+    for kok in kokler:
+        if not os.path.isdir(kok):
+            continue
         for d, _, adlar in os.walk(kok):
             for ad in adlar:
-                bulunan.setdefault(ad, os.path.join(d, ad))
-    return next((bulunan[ad] for ad in _FONT_ADAYLARI if ad in bulunan), "")
+                bulunan.setdefault(ad.lower(), os.path.join(d, ad))
+    return next((bulunan[ad.lower()] for ad in _FONT_ADAYLARI
+                 if ad.lower() in bulunan), "")
 
 
 def yazi(metin: str, boyut: float = 10.0, kalinlik: float = 1.0,

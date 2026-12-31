@@ -2,7 +2,7 @@
 
 **Talk to FreeCAD. An AI assistant that builds with you, then measures what it built.**
 
-> **Works on Windows 10 / 11 and Linux.** Tested on Fedora 45 with the FreeCAD 1.1.4 AppImage. macOS is [on the list](https://github.com/furkanbulus123/KediCAD/issues/1).
+> **Works on Windows 10 / 11, Linux, and macOS.** Tested on Fedora 45 (FreeCAD 1.1.4 AppImage) and macOS (FreeCAD 26.3 via `./install.sh`).
 
 ![Demo: from a sketch to a finished FreeCAD part with Full-auto](docs/demo.webp)
 
@@ -29,7 +29,7 @@ through each other. KediCAD checks with numbers instead:
 
 ## Install
 
-1. In FreeCAD 1.1, open **Tools → Addon manager**, search for **KediCAD** and install it.
+1. In FreeCAD 1.1, open **Tools → Addon manager**, search for **KediCAD** and install it (or run `./install.sh` on Linux / macOS to link a local checkout).
 2. Install [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and sign in (Opus, Sonnet), or install [Codex CLI](https://developers.openai.com/codex/cli/) (Sol, Astra; KediCAD opens the sign-in page with your first message).
 3. Restart FreeCAD and pick **KediCAD** from the workbench list.
 
@@ -59,7 +59,6 @@ real part and [tell me](https://github.com/furkanbulus123/KediCAD/issues) what
 broke. The chat log helps a lot (**History** button), but it contains your file
 names, so look through it before sharing.
 
-Pull requests are welcome too, macOS support most of all. Start with
-[CONTRIBUTING](CONTRIBUTING.md).
+Pull requests are welcome too. Start with [CONTRIBUTING](CONTRIBUTING.md).
 
 [MIT](LICENSE) license.

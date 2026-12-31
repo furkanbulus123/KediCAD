@@ -48,4 +48,10 @@ InitGui.py  ->  kedicad/ui/dock.py  ->  kedicad/conversation.py
 & "C:\Program Files\FreeCAD 1.1\bin\freecadcmd.exe" tests\test_dogrulama_fc.py
 ```
 
+On macOS:
+
+```sh
+/Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd tests/test_dogrulama_fc.py
+```
+
 Each suite writes `tests/_son_<name>.txt` with a pass/fail summary.
