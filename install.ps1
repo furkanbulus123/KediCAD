@@ -46,12 +46,18 @@ if ((Test-Path (Join-Path $source "InitGui.py")) -and
 }
 
 # --- 2. FreeCAD ---------------------------------------------------------
-Header "2) FreeCAD 1.1"
+Header "2) FreeCAD"
 $candidates = @()
 if ($FreeCadDir) { $candidates += $FreeCadDir }
-$candidates += "$env:ProgramFiles\FreeCAD 1.1"
-$candidates += "${env:ProgramFiles(x86)}\FreeCAD 1.1"
-$candidates += "$env:LOCALAPPDATA\Programs\FreeCAD 1.1"
+foreach ($d in $env:ProgramFiles, ${env:ProgramFiles(x86)}, "$env:LOCALAPPDATA\Programs") {
+    if ($d) {
+        # Newest first; 1.0 and older are not supported.
+        $candidates += Get-ChildItem $d -Directory -Filter "FreeCAD *" -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '^FreeCAD (\d+)\.(\d+)' -and [version]"$($Matches[1]).$($Matches[2])" -ge [version]"1.1" } |
+            Sort-Object { [version]($_.Name -replace '^FreeCAD (\d+\.\d+).*', '$1') } -Descending |
+            ForEach-Object { $_.FullName }
+    }
+}
 
 $fc = $null
 foreach ($c in $candidates) {
@@ -66,15 +72,15 @@ if ($fc) {
     } catch {
         $v = $null
     }
-    if ($v -and $v -match "^1\.1") {
+    if ($v -and $v -match "^(1\.1|26\.3)") {
         Ok "version $v"
     } elseif ($v) {
-        Warn "version $v - KediCAD is written for 1.1.x"
+        Warn "version $v - KediCAD is tested with 1.1 and 26.3"
     } else {
         Warn "could not read the version (continuing anyway)"
     }
 } else {
-    Fail "FreeCAD 1.1 not found"
+    Fail "FreeCAD 1.1 or newer not found"
     Write-Host "      install it from https://www.freecad.org/downloads.php, or:"
     Write-Host '      .\install.ps1 -FreeCadDir "D:\FreeCAD 1.1"'
 }
@@ -116,13 +122,11 @@ if (-not $claude) {
 
 # --- 5. Junction --------------------------------------------------------
 Header "5) Link into FreeCAD"
-$mod  = Join-Path $env:APPDATA "FreeCAD\v1-1\Mod"
-$link = Join-Path $mod "KediCAD"
-
-if (-not (Test-Path $mod)) {
-    New-Item -ItemType Directory -Force -Path $mod | Out-Null
-    Ok "Mod directory created: $mod"
-}
+# FreeCAD keeps one folder per version (v1-1, v26-3, ...) and creates it on
+# the first start. KediCAD is linked into every one found.
+$versions = @(Get-ChildItem (Join-Path $env:APPDATA "FreeCAD") -Directory -Filter "v*-*" -ErrorAction SilentlyContinue |
+    ForEach-Object { $_.FullName })
+if (-not $versions) { $versions = @(Join-Path $env:APPDATA "FreeCAD\v1-1") }
 
 function New-Junction($link, $target) {
     cmd /c mklink /J "$link" "$target" | Out-Null
@@ -156,7 +160,13 @@ function Set-Link($link, $target, $name) {
     }
 }
 
-Set-Link $link $source "KediCAD"
+foreach ($version in $versions) {
+$mod  = Join-Path $version "Mod"
+if (-not (Test-Path $mod)) {
+    New-Item -ItemType Directory -Force -Path $mod | Out-Null
+    Ok "Mod directory created: $mod"
+}
+Set-Link (Join-Path $mod "KediCAD") $source "KediCAD"
 
 # Until v0.3.0 the addon was called CADdy and linked as Mod\CADdy. If that
 # old link still points HERE, FreeCAD would load the workbench twice - remove
@@ -168,6 +178,7 @@ if ($old -and $old.LinkType) {
         cmd /c rmdir "$($old.FullName)" | Out-Null
         Ok "removed the old CADdy link (the addon is now called KediCAD)"
     }
+}
 }
 
 
