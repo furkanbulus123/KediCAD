@@ -28,7 +28,6 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _WINDOWS = os.name == "nt"
 
 _onbellek: Path | None = None
-_onbellek_denendi = False
 
 
 class BulunamadiHatasi(RuntimeError):
@@ -112,16 +111,16 @@ def _dogrula(exe: Path) -> str | None:
 
 def claude_exe(yeniden: bool = False) -> Path:
     """Returns the verified path of claude. Raises BulunamadiHatasi if not found."""
-    global _onbellek, _onbellek_denendi
+    global _onbellek
 
     if yeniden:
-        _onbellek, _onbellek_denendi = None, False
-    if _onbellek is not None:
+        _onbellek = None
+    # Only a hit is remembered, and only while the file is there: Claude Code
+    # may be installed, updated or moved while FreeCAD is open.
+    if _onbellek is not None and _onbellek.exists():
         return _onbellek
-    if _onbellek_denendi:
-        raise BulunamadiHatasi(_MESAJ)
 
-    _onbellek_denendi = True
+    _onbellek = None
     for aday in _adaylar():
         if not aday.exists():
             continue
