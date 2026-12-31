@@ -114,6 +114,36 @@ kontrol("metin secilebilir kaldi",
              & QtCore.Qt.TextSelectableByMouse))
 kontrol("text() etiket gibi calisiyor", saran.text() == UZUN_YOL,
         saran.text())
+
+bolum("Markdown — tablo ciziliyor, hicbir karakter kaybolmuyor (#3)")
+_md = SaranEtiket("")
+_md.markdown_yaz(
+    "Bitti: **kalin** ve `a*b*c_d`\n"
+    "| Part | Size |\n|---|---:|\n| Base | 48x48 mm |\n| " + UZUN_YOL + " | 1 |\n\n"
+    "3. uc\n5. bes\n- madde")
+_tablo = [f for f in _md.document().rootFrame().childFrames()
+          if isinstance(f, QtGui.QTextTable)]
+kontrol("tablo gercek tablo oldu",
+        len(_tablo) == 1 and (_tablo[0].rows(), _tablo[0].columns()) == (3, 2),
+        _md.text())
+kontrol("isaretler gorunmuyor", "**" not in _md.text() and "|" not in _md.text()
+        and "`" not in _md.text(), _md.text())
+kontrol("kod oldugu gibi", "a*b*c_d" in _md.text(), _md.text())
+kontrol("numaralar degismiyor", "3. uc\n5. bes" in _md.text(), _md.text())
+for _ham in ("2*3*4 mm, (2)*(3)*4", "C:\\Users\\.claude\\_x", "__init__ _a_",
+             "~35 ile ~5~", "<b>x</b> &lt;", "[l](http://a.b) ![r](c:/x.png)",
+             "www.a.b a@b.c", "+ 5 mm", "bir\niki"):
+    _md.markdown_yaz(_ham)
+    kontrol("aynen: " + _ham[:25].replace("\n", "/"), _md.text() == _ham,
+            repr(_md.text()))
+for _ham in ("| Parca | Yol |\n|---|---|\n| a | " + UZUN_YOL + " |",
+             "```text\n" + "uzun satir " * 40 + "\n```"):
+    for _g in (560, 300, 200):
+        _md.setFixedWidth(_g)
+        _md.markdown_yaz(_ham)
+        kontrol("%d px'e sigiyor: %s" % (_g, _ham[:7].replace("\n", " ")),
+                _md.document().size().width() <= _md.viewport().width() + 1,
+                (_md.document().size().width(), _md.viewport().width()))
 kontrol("iki kaydirma cubugu da kapali",
         saran.horizontalScrollBarPolicy() == QtCore.Qt.ScrollBarAlwaysOff
         and saran.verticalScrollBarPolicy() == QtCore.Qt.ScrollBarAlwaysOff)
