@@ -263,6 +263,66 @@ try:
 except Exception as e:                                       # noqa: BLE001
     kontrol("yedek patlarsa calistirma yine de olur", False, repr(e))
 
+bolum("ayni adli IKINCI belge de yedekleniyor (0.8.4)")
+import tempfile as _tf
+_kok = _tf.mkdtemp()
+_yollar = []
+for _alt in ("A", "B"):
+    os.mkdir(os.path.join(_kok, _alt))
+    _d = App.newDocument("part")
+    _d.addObject("Part::Box", "Kutu" + _alt)
+    _d.recompute()
+    _yollar.append(os.path.join(_kok, _alt, "part.FCStd"))
+    _d.saveAs(_yollar[-1])
+    App.closeDocument(_d.Name)
+_ex = CodeExecutor()
+_ex.oturumu_ayarla("ayniad")
+_yedek = []
+for _y in _yollar:
+    _d = App.openDocument(_y)
+    _d.UndoMode = 1
+    App.setActiveDocument(_d.Name)
+    _ad = _d.Name
+    _yedek.append([_ex.calistir('doc.addObject("Part::Box", "Yeni")\n', t).yedek
+                   for t in ("ilk", "ikinci")])
+    App.closeDocument(_ad)
+kontrol("ON KABUL: iki belgenin adi ayni", _ad == "part", _ad)
+kontrol("ikisi de yedeklendi", _yedek[0][0] and _yedek[1][0]
+        and _yedek[0][0] != _yedek[1][0], _yedek)
+kontrol("belge basina BIR yedek", not _yedek[0][1] and not _yedek[1][1], _yedek)
+_d = App.newDocument("Yeni084")
+_d.UndoMode = 1
+App.setActiveDocument(_d.Name)
+_y1 = _ex.calistir('doc.addObject("Part::Box", "X1")\n', "once").yedek
+_d.saveAs(os.path.join(_kok, "Yeni084.FCStd"))
+_y2 = _ex.calistir('doc.addObject("Part::Box", "X2")\n', "sonra").yedek
+kontrol("ilk kez kaydedilen belge ikinci kez yedeklenmiyor", _y1 and not _y2,
+        (_y1, _y2))
+App.closeDocument(_d.Name)
+
+from kedicad import yedekler as _ydk
+_asil_yol = _ydk.yeni_yol
+
+
+def _dolu(_ad):
+    raise OSError("disk full (test)")
+
+
+_d = App.newDocument("YedeksizBelge")
+_d.UndoMode = 1
+App.setActiveDocument(_d.Name)
+_ydk.yeni_yol = _dolu
+try:
+    _s = _ex.calistir('doc.addObject("Part::Box", "DiskDolu")\n', "disk dolu")
+finally:
+    _ydk.yeni_yol = _asil_yol
+kontrol("yedek alinamadi: is yapildi, sebep sonuca yazildi",
+        _s.basarili and "disk full" in _s.yedek_hatasi, _s.yedek_hatasi)
+kontrol("sonraki turda uyari tekrarlanmiyor", not _ex.calistir(
+    'doc.addObject("Part::Box", "X2")\n', "sonraki").yedek_hatasi)
+App.closeDocument(_d.Name)
+App.setActiveDocument(doc.Name)
+
 # ================================================== 3) OTOMATIK ONARIM
 bolum("otomatik hata onarimi")
 
