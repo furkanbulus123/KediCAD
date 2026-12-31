@@ -1,6 +1,6 @@
 # Architecture
 
-KediCAD is a pure-Python FreeCAD 1.1 addon. The panel talks to the Claude Code
+KediCAD is a pure-Python addon for FreeCAD 1.1 and 26.3. The panel talks to the Claude Code
 or Codex CLI; code the model writes runs inside the live FreeCAD document.
 
 ```
@@ -33,6 +33,13 @@ InitGui.py  ->  kedicad/ui/dock.py  ->  kedicad/conversation.py
   used to write by hand.
 - **Honest reports.** A check that did not run is listed as NOT RUN, never
   counted as passed.
+- **Slow overlap checks go to the background.** Pairs the time limit left out,
+  and thread against thread,
+  are measured by up to three separate `freecadcmd` processes
+  (`arka_olcum.py`, `execution/olcum_iscisi.py`). They get finished shapes,
+  not the document. The result waits and goes to the model in one message.
+- **Meshes are compared by their triangles** (`execution/ag_kesisim.py`),
+  because booleans need solids. Overlap under 0.1 mm counts as contact.
 - **Your own edits are safe.** The panel's Undo refuses to undo a change that
   is not the AI's.
 - **Backups.** Before the first AI change in a document a copy is saved to
