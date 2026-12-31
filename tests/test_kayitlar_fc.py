@@ -296,7 +296,7 @@ bolum("transport.oturumu_surdur — argumanlar --resume oluyor")
 try:
     from PySide import QtWidgets                                # noqa: E402
 
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
     from kedicad.transport import transport as T                  # noqa: E402
 
     t = T.KaliciTransport()
