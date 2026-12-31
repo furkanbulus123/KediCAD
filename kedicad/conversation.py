@@ -11,7 +11,7 @@ import time
 
 from PySide import QtCore, QtGui
 
-from . import config, ekler as _ekler, gorunum, log
+from . import arka_olcum, config, ekler as _ekler, gorunum, log
 from .context import serializer
 from .execution import blocks
 from .execution.executor import CodeExecutor, kirp
@@ -205,6 +205,12 @@ class ConversationController(QtCore.QObject):
         self._auto_timer.timeout.connect(self._auto_step)
         self._turn_doc = ""        # document the last turn was about
 
+        # The pairs the overlap checks had no time for. While they are
+        # measured, the result they belong to waits here.
+        self._arka = arka_olcum.ArkaOlcum(self)
+        self._arka.bitti.connect(self._background_done)
+        self._arka_is = None       # (block, result, kullanici_mi)
+
         # What the model has already seen of the object list (see
         # serializer.NesneHafizasi), and what the context did last turn.
         self._nesne_hafizasi = serializer.NesneHafizasi()
@@ -263,6 +269,7 @@ class ConversationController(QtCore.QObject):
         self._prev_context = 0
         self._compaction_note = False
         self._context_warned = False
+        self._background_drop()
         self._auto_timer.stop()
         self._auto_runs = 0
         self._auto_wait_told = False
@@ -275,7 +282,7 @@ class ConversationController(QtCore.QObject):
     # -- public -----------------------------------------------------------
 
     def mesgul_mu(self) -> bool:
-        return self.transport.mesgul_mu()
+        return self.transport.mesgul_mu() or self._arka_is is not None
 
     def gonder(self, metin: str, gorsel: bytes | None = None,
                kullanici_mi: bool = True, ekler=(), eksik=()) -> None:
@@ -363,6 +370,16 @@ class ConversationController(QtCore.QObject):
                                   gorsel=gorsel)
 
     def iptal(self) -> None:
+        if self._arka_is is not None:
+            block, result, _ = self._background_drop()
+            # Nothing is sent now; the next message carries the result.
+            self._remember_result(block, result.modele_metin())
+            self._waiting = []
+            self.mesaj.emit("sistem", "Background measurement cancelled. The "
+                                      "result goes to the AI with your next "
+                                      "message.")
+            self.gunluk.sistem("BACKGROUND measurement cancelled")
+            return
         self.transport.iptal()
 
     def yeni_sohbet(self) -> None:
@@ -499,6 +516,41 @@ class ConversationController(QtCore.QObject):
             "measurement, for example), send the same block once more and it "
             "will run.", kullanici_mi=False)
 
+    # -- background measurement --------------------------------------------
+
+    def _background_start(self, block, result, kullanici_mi: bool) -> bool:
+        pairs = getattr(result, "ertelenen", None)
+        if not pairs or self.transport.mesgul_mu():
+            return False
+        import FreeCAD as App
+
+        if not self._arka.basla(App.ActiveDocument, pairs):
+            return False
+        self._arka_is = (block, result, kullanici_mi)
+        self.gunluk.sistem(f"BACKGROUND measurement of {len(pairs)} pairs")
+        self.durum.emit("calisiyor")
+        self.asama.emit(f"measuring {len(pairs)} more pairs in the background")
+        return True
+
+    def _background_drop(self):
+        """Stops it and gives back what was waiting for it."""
+        waiting, self._arka_is = self._arka_is, None
+        self._arka.durdur()
+        if waiting is not None:
+            self.durum.emit("bosta")
+        return waiting
+
+    def _background_done(self, ozet: dict) -> None:
+        waiting = self._background_drop()
+        if waiting is None:
+            return
+        block, result, kullanici_mi = waiting
+        result.arka = arka_olcum.metin(ozet)
+        result.arka_gecis = sum(1 for d in ozet["sonuclar"] if d["gecis"])
+        self.mesaj.emit("sistem", result.arka)
+        self.gunluk.sistem(result.arka)
+        self._after_run(block, result, kullanici_mi)
+
     # -- running -----------------------------------------------------------
 
     def blogu_calistir(self, blok: blocks.KodBloku,
@@ -506,6 +558,11 @@ class ConversationController(QtCore.QObject):
         """When 'Run' is pressed in the panel, or from _auto_step."""
         if kullanici_mi:
             self._auto_runs = 0
+        if self._arka_is is not None:
+            # Run on another card: the document changes now, so what is being
+            # measured is out of date. Its result rides on the next turn.
+            block, result, _ = self._background_drop()
+            self._remember_result(block, result.modele_metin())
         self._waiting = [b for b in self._waiting if b is not blok]
         self.gunluk.kod(blok.kod, blok.baslik)
         redo_vardi = self._redo_count()
@@ -544,6 +601,11 @@ class ConversationController(QtCore.QObject):
                 self._auto_blocked()
             return
 
+        if not self._background_start(blok, result, kullanici_mi):
+            self._after_run(blok, result, kullanici_mi)
+
+    def _after_run(self, blok, result, kullanici_mi: bool) -> None:
+        """What happens with the result, once everything is measured."""
         if self.full_auto:
             if result.basarili:
                 # The two budgets are per STEP here. They reset with a user
@@ -570,7 +632,8 @@ class ConversationController(QtCore.QObject):
                 # If there is output it RIDES ON the same turn — spending a
                 # separate turn is pointless and the model should see the
                 # two messages in order, together.
-                self._send_visual(result.cikti or (
+                self._send_visual("\n".join(
+                    x for x in (result.cikti, result.arka) if x) or (
                     "(the code ran and printed nothing)" if self.full_auto
                     else ""))
                 return
@@ -580,7 +643,7 @@ class ConversationController(QtCore.QObject):
 
         if not result.basarili:
             self._auto_repair(result)
-        elif (self.full_auto or result.cikti
+        elif (self.full_auto or result.cikti or result.arka_gecis
               or getattr(result.dogrulama, "bulgular", None)):
             # A geometry finding goes back even if the code printed nothing:
             # the panel showed it to the user but the model never heard of it
