@@ -430,11 +430,112 @@ try:
 except Exception:
     kontrol("kullanici verisi", False, traceback.format_exc(limit=4))
 
+yaz("5f) tur hatalari: sohbet kilitlenmiyor, sebep anlasiliyor")
+try:
+    import json as _json
+    from pathlib import Path as _Path
+    from PySide import QtCore as _QC
+    from kedicad import config as _ayar, izin as _izin, locate as _loc
+    from kedicad.transport import transport as _T
+    _app = _QC.QCoreApplication.instance() or _QC.QCoreApplication([])
+    _depo = {}
+    _asil = (_ayar.metin, _ayar.yaz, _loc.claude_exe)
+    _ayar.metin = lambda ad: _depo.get(ad, "")
+    _ayar.yaz = lambda ad, d: _depo.__setitem__(ad, d)
+
+    def _bekle(kosul, azami=8000):
+        s = _QC.QElapsedTimer()
+        s.start()
+        while not kosul() and s.elapsed() < azami:
+            _app.processEvents(_QC.QEventLoop.AllEvents, 50)
+
+    try:
+        _izin.ver()
+        _loc.claude_exe = lambda *a: _Path("C:/yok/claude.exe")
+        _t = _T.KaliciTransport()
+        _son, _asamalar = [], []
+        _t.tur_bitti.connect(_son.append)
+        _t.asama.connect(_asamalar.append)
+        _t.tur_gonder("merhaba")
+        _bekle(lambda: _son)
+        kontrol("baslatilamayan claude: tur BIR KEZ hatayla bitti",
+                len(_son) == 1 and _son[0].hata_mi
+                and "could not start Claude Code" in _son[0].aciklama,
+                [s.aciklama for s in _son])
+        kontrol("panel mesgul kalmadi, saat durdu",
+                not _t.mesgul_mu() and not _t._saat.isActive())
+
+        # Sahte 'claude': girdiyi okur, hic cevap vermez.
+        _loc.claude_exe = lambda *a: _Path(os.environ["SystemRoot"]
+                                           ) / "System32" / "more.com"
+        _t._argv = lambda: []
+        _son.clear()
+        _ilk = _t.oturum
+        _t.tur_gonder("ilk mesaj")
+        _bekle(_t._proc.calisiyor_mu)
+        _t.iptal()
+        _bekle(lambda: _son)
+        kontrol("ilk mesajda iptal", len(_son) == 1
+                and _son[0].aciklama == "cancelled", [s.aciklama for s in _son])
+        kontrol("...sonraki mesaj YENI oturum kimligiyle gidiyor",
+                _t.oturum != _ilk and _t._ilk_tur, (_ilk, _t.oturum))
+        _t._ilk_tur = False
+        _ilk = _t.oturum
+        _son.clear()
+        _t.tur_gonder("sonraki mesaj")
+        _bekle(_t._proc.calisiyor_mu)
+        _t.iptal()
+        _bekle(lambda: _son)
+        kontrol("baslamis sohbette iptal kimligi DEGISTIRMIYOR",
+                _t.oturum == _ilk and len(_son) == 1)
+
+        def _hata(**k):
+            _son.clear()
+            _t._mesgul = True
+            _t._satir_geldi(_json.dumps(dict(
+                {"type": "result", "is_error": True}, **k)))
+            return _son[0].aciklama if _son else "(tur bitmedi)"
+
+        _m = _hata(subtype="error_during_execution",
+                   errors=["No conversation found with session ID: abc"])
+        kontrol("kayip sohbet: ne yapilacagi + asil metin",
+                "Press New chat" in _m and "session ID: abc" in _m, _m)
+        _m = _hata(subtype="success",
+                   result="Not logged in \u00b7 Please run /login")
+        kontrol("giris yok: terminalde giris anlatiliyor",
+                "not signed in" in _m and "Open a terminal" in _m, _m)
+        _m = _hata(subtype="success",
+                   result="API Error: Unable to connect to API (ECONNREFUSED)")
+        kontrol("internet yok: anlasilir", "internet connection" in _m, _m)
+        _m = _hata(subtype="error_max_turns")
+        kontrol("sebep yoksa tur adi, 'unknown error' DEGIL",
+                "error max turns" in _m and "unknown error" not in _m, _m)
+        _m = _hata(subtype="success", result="Usage limit reached")
+        kontrol("taninmayan hata AYNEN gosteriliyor",
+                _m == "Usage limit reached", _m)
+        _asamalar.clear()
+        _t._satir_geldi('{"type":"system","subtype":"api_retry","attempt":2,'
+                        '"max_retries":10,"error_status":null}')
+        _t._satir_geldi('{"type":"system","subtype":"api_retry","attempt":3,'
+                        '"max_retries":10,"error_status":529}')
+        kontrol("yeniden deneme durum satirinda", _asamalar == [
+            "no connection, retry 2/10", "server error 529, retry 3/10"],
+            _asamalar)
+        _t.kapat()
+    finally:
+        _ayar.metin, _ayar.yaz, _loc.claude_exe = _asil
+except Exception:
+    kontrol("tur hatalari", False, traceback.format_exc(limit=4))
+
 yaz("6) claude.exe bulunabiliyor mu")
 try:
     from kedicad import locate
     yol = locate.claude_exe()
     kontrol("bulundu", os.path.isfile(str(yol)), yol)
+    from pathlib import Path as _Path
+    locate._onbellek = _Path("C:/silinmis/claude.exe")
+    kontrol("onbellekteki yol silinmisse yeniden araniyor",
+            locate.claude_exe() == yol)
     yaz("     %s" % yol)
 except Exception as e:
     kontrol("bulundu", False, str(e))
