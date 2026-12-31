@@ -405,6 +405,54 @@ s = kos("drawing(doc.getObject('MeshParca'))", "mesh")
 kontrol("mesh'te reddediyor", "needs a solid object" in s.cikti, s.cikti)
 
 
+# ===================================================== COK GOVDE (0.8.4)
+bolum("sinirin tam ustundeki duvar FAIL degil")
+for _kal, _bek in ((1.2, False), (1.1, True)):
+    _b = ekle("Tup%d" % (_kal * 10), Part.makeBox(40, 40, 30).cut(
+        Part.makeBox(40 - 2 * _kal, 40 - 2 * _kal, 30,
+                     App.Vector(_kal, _kal, _kal))))
+    s = kos("print_check(doc.getObject('%s'))" % _b.Name, "duvar")
+    kontrol("%.1f mm duvar: FAIL %s" % (_kal, "var" if _bek else "yok"),
+            ("FAIL" in s.cikti) == _bek, s.cikti[-700:])
+bolum("cok govdeli modelde ince duvar kacmiyor")
+import time as _time
+from kedicad.execution import baski as _bsk
+_cok = Mesh.Mesh()
+for _i in range(40):
+    _k = Mesh.createSphere(8.0, 40)
+    _k.translate(20.0 * (_i % 8), 20.0 * (_i // 8), 8)
+    _cok.addMesh(_k)
+_lev = Mesh.createBox(30, 30, 0.3)
+_lev.translate(200, 0, 10)
+_cok.addMesh(_lev)
+_t = _time.perf_counter()
+_w = _bsk.walls(_cok)
+_t = _time.perf_counter() - _t
+kontrol("41 govdenin hepsi olculdu (%.1f sn)" % _t,
+        len(_w["bodies"]) == 41 and not _w["missed"],
+        (len(_w["bodies"]), _w["missed"]))
+kontrol("0.3 mm levha bulundu",
+        min(b["min"] for b in _w["bodies"]) < 0.31,
+        min(b["min"] for b in _w["bodies"]))
+kontrol("sure siniri korunuyor", _t < 3 * _bsk.WALL_BUDGET_S + 1.5, _t)
+_c = doc.addObject("Mesh::Feature", "CokGovde")
+_c.Mesh = _cok
+doc.recompute()
+s = kos("print_check(doc.getObject('CokGovde'))", "cok govde")
+kontrol("print_check gecirmiyor", "0.3" in s.cikti and "FAIL" in s.cikti,
+        s.cikti[-600:])
+_asil_walls = _bsk.walls
+_bsk.walls = lambda *a, **k: dict(_asil_walls(*a, **k), missed=3)
+try:
+    s = kos("print('SONUC', print_check(doc.getObject('Kup')))",
+            "olculemeyen govde")
+finally:
+    _bsk.walls = _asil_walls
+kontrol("olculemeyen govde SOYLENIYOR ve gecer sayilmiyor",
+        "NOT MEASURED: walls of 3 of 4 bodies" in s.cikti
+        and "SONUC False" in s.cikti, s.cikti[-600:])
+
+
 # ===================================================== SONUC
 _yaz("")
 _yaz("=" * 70)
