@@ -419,14 +419,23 @@ def _bir_nesne(o, rapor: Rapor) -> None:
 # Time budget of the overlap scan. It runs after every execution, so it adds
 # directly to the turn's latency. Measured (52-object document, 1 touched
 # object): 0.02 s. The budget is a ceiling for pathological cases.
-CAKISMA_BUTCESI = 1.0
+CAKISMA_BUTCESI = 2.0
 # How many overlap findings are written one by one; the rest are collapsed
 # into one line. The reason was measured: the same finding repeated 31
 # times filled both the output and the context.
 CAKISMA_AZAMI_SATIR = 5
 
 
-def _akraba_mi(a, b) -> bool:
+def _girdileri(o) -> set:
+    """Names of everything the object is built from."""
+    try:
+        return {x.Name for x in (getattr(o, "OutListRecursive", None)
+                                 or o.OutList)}
+    except Exception:                                            # noqa: BLE001
+        return set()
+
+
+def _akraba_mi(a, b, hafiza=None) -> bool:
     """Are the two objects in the same dependency chain (is one the other's input).
 
     WHY IT IS REQUIRED: the Base and Tool objects of a `Part::Cut` STAY in
@@ -435,14 +444,10 @@ def _akraba_mi(a, b) -> bool:
     same false alarm that repeated 31 times — while nothing of the user's
     is broken.
     """
-    for x, y in ((a, b), (b, a)):
-        try:
-            liste = getattr(x, "OutListRecursive", None) or x.OutList
-        except Exception:                                        # noqa: BLE001
-            liste = []
-        if any(getattr(o, "Name", None) == y.Name for o in liste):
-            return True
-    return False
+    from .olcum import _hatirla
+
+    return (b.Name in _hatirla(hafiza, "girdi", a, _girdileri)
+            or a.Name in _hatirla(hafiza, "girdi", b, _girdileri))
 
 
 def _cakisma_taramasi(doc, adlar, rapor: "Rapor",
@@ -497,7 +502,8 @@ def _cakisma_taramasi(doc, adlar, rapor: "Rapor",
     dokunulan = list({o.Name: o for o in dokunulan}.values())
     dokunulan = [o for o in dokunulan if o is not None
                  and not _kesif._atlanir_mi(o)
-                 and olcum._sekil_al(o) is not None
+                 and (olcum._sekil_al(o) is not None
+                      or olcum._mesh_al(o) is not None)
                  and not _kesif.tuketilmis_mi(o)]
     if not dokunulan:
         return
@@ -515,7 +521,7 @@ def _cakisma_taramasi(doc, adlar, rapor: "Rapor",
         if _kesif._atlanir_mi(o) or _kesif.govdesi(o) is not None:
             continue
         s = olcum._sekil_al(o)
-        if s is None or not s.Faces:
+        if (not s.Faces if s is not None else olcum._mesh_al(o) is None):
             continue
         if _kesif.tuketilmis_mi(o):
             continue
@@ -526,12 +532,16 @@ def _cakisma_taramasi(doc, adlar, rapor: "Rapor",
     rapor.kosan.append("overlap (touched objects x bbox-intersecting neighbours; "
                        "excluding cut bases/mirror sources)")
 
+    hafiza: dict = {}
     gecisler = []
     bakilan = 0
     bakilmayan = 0
+    calismayan = 0
     zaten_yazili = 0
     yalniz_temas = 0
+    kopya = 0
     gorulen = set()
+    ciftler = []
     for a in dokunulan:
         for b in adaylar:
             if a.Name == b.Name:
@@ -543,37 +553,55 @@ def _cakisma_taramasi(doc, adlar, rapor: "Rapor",
             # The cheap filters run BEFORE the clock: a pair whose boxes do
             # not even meet was counted as "not run (time limit)" before —
             # measured, 5 of 5 "skipped" pairs on the heykel model were such.
-            if not olcum._bbox_kesisiyor_mu(a, b):
+            if not olcum._bbox_kesisiyor_mu(a, b, hafiza=hafiza):
                 continue
-            if _akraba_mi(a, b):
+            if _akraba_mi(a, b, hafiza):
                 # A boolean's input overlaps its result; not a defect.
                 continue
-            if time.time() - t0 > sure_butcesi:
-                bakilmayan += 1
-                continue
-            if olcum._kutular_yalniz_degiyor_mu(a, b):
+            if olcum._kutular_yalniz_degiyor_mu(a, b, hafiza):
                 # Face-to-face neighbours (see the function): they can
                 # touch, not pass through. Counted, not measured.
                 yalniz_temas += 1
                 continue
-            bakilan += 1
-            # Volume only: the scan reports pass-throughs, and the distance
-            # was 98% of the cost (123 s of 125 on one pair, measured).
-            d = olcum._cift_olc(a, b, mesafe_olc=False)
-            if d.get("gecis"):
-                # If the block's OWN `cakisma_kontrol` output already wrote
-                # this pair we do not repeat it — same number, two
-                # sentences, one prompt (measured; reason in
-                # olcum._bildirilen_gecisler).
-                if olcum.gecis_bildirildi_mi(d["a"], d["b"]):
-                    zaten_yazili += 1
-                    continue
-                gecisler.append(d)
+            ciftler.append((a, b))
 
+    ciftler.sort(key=lambda c: olcum._cift_bedeli(*c, hafiza))
+    for a, b in ciftler:
+        if (time.time() - t0 > sure_butcesi
+                or olcum._arkaya_mi(a, b, hafiza)):
+            bakilmayan += 1
+            olcum.ertele(a, b)
+            continue
+        olcum.ertelenmedi(a, b)
+        # Volume only: the scan reports pass-throughs, and the distance
+        # was 98% of the cost (123 s of 125 on one pair, measured).
+        d = olcum._cift_olc(a, b, mesafe_olc=False, hafiza=hafiza)
+        if d.get("calismadi"):
+            calismayan += 1
+            continue
+        bakilan += 1
+        if d.get("kopya"):
+            # The mesh made from a solid for export stands in the same place
+            # on purpose.
+            kopya += 1
+            continue
+        if d.get("gecis"):
+            # If the block's OWN `cakisma_kontrol` output already wrote
+            # this pair we do not repeat it — same number, two
+            # sentences, one prompt (measured; reason in
+            # olcum._bildirilen_gecisler).
+            if olcum.gecis_bildirildi_mi(d["a"], d["b"]):
+                zaten_yazili += 1
+                continue
+            gecisler.append(d)
+
+    if calismayan:
+        rapor.atlanan.append(f"overlap: {calismayan} pair(s) FreeCAD could "
+                             f"not intersect — they may pass through")
     if bakilmayan:
         rapor.atlanan.append(
-            f"overlap: {bakilmayan} pairs (time limit {sure_butcesi:g} s "
-            f"exceeded)")
+            f"overlap: {bakilmayan} pairs (time limit "
+            f"{sure_butcesi:g} s)")
 
     # ORDER OF IMPORTANCE. The list used to be in document order and the cut
     # was ARBITRARY: the 5-line ceiling could leave the heaviest overlap
@@ -607,6 +635,10 @@ def _cakisma_taramasi(doc, adlar, rapor: "Rapor",
         rapor.olcumler.append(
             f"overlap: {bakilan} pairs measured, none intersect "
             f"(touching is not a defect)")
+    if kopya:
+        rapor.olcumler.append(
+            f"overlap: {kopya} pair(s) fill the same place, a part and its "
+            f"mesh copy — not counted")
     if yalniz_temas:
         rapor.olcumler.append(
             f"overlap: {yalniz_temas} face-to-face pairs not measured — their "
