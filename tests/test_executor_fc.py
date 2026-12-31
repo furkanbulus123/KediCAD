@@ -308,6 +308,47 @@ kontrol("sonraki blokta bulgu geri geliyor",
         [str(b) for b in (s_ck2.dogrulama.bulgular if s_ck2.dogrulama else [])])
 App.closeDocument(doc5.Name)
 
+print("\n10) olcu tablosuna dogrudan yazilan deger KAYBOLMUYOR (0.8.4)")
+_td = App.newDocument("TabloTest")
+_td.UndoMode = 1
+App.setActiveDocument(_td.Name)
+_t = _td.addObject("Spreadsheet::Sheet", "Tablo")
+for _c, _i, _a in (("A1", "10 mm", "wall"), ("A2", "=wall * 2", "cift"),
+                   ("A3", "3", "adet"), ("A4", "30 deg", "aci")):
+    _t.set(_c, _i)
+    _t.setAlias(_c, _a)
+_td.recompute()
+_tk = _td.addObject("Part::Box", "TKutu")
+_tk.setExpression("Length", "Tablo.wall")
+_tk.setExpression("Width", "Tablo.cift")
+_td.recompute()
+_tx = CodeExecutor()
+_tx.oturumu_ayarla("tablo")
+_s = _tx.calistir("doc.Tablo.wall = 25\ndoc.Tablo.adet = 5\n", "dogrudan")
+kontrol("hucre de degisti", "25" in _t.getContents("A1")
+        and _t.getContents("A3") == "5", (_t.getContents("A1"), _t.getContents("A3")))
+kontrol("model ve formul uydu", abs(_tk.Length.Value - 25) < 1e-9
+        and abs(_tk.Width.Value - 50) < 1e-9, (_tk.Length, _tk.Width))
+kontrol("AI'a dogru yol soyleniyor", len(_s.uyarilar) == 2
+        and "Tablo.set('A1'" in _s.modele_metin(), _s.uyarilar)
+_s = _tx.calistir("doc.Tablo.set('A1', '30 mm')\ndoc.Tablo.set('A4', '45 deg')\n",
+                  "dogru yol")
+kontrol("dogru yazinca uyari yok", not _s.uyarilar
+        and abs(_tk.Width.Value - 60) < 1e-9, (_s.uyarilar, _tk.Width))
+_s = _tx.calistir("doc.Tablo.cift = 99\n", "formul")
+kontrol("formulun ustune yazilmiyor, soyleniyor",
+        _t.getContents("A2") == "=wall * 2" and "formula" in " ".join(_s.uyarilar)
+        and abs(_tk.Width.Value - 60) < 1e-9, (_s.uyarilar, _tk.Width))
+import tempfile as _tf2
+_ty = os.path.join(_tf2.mkdtemp(), "tablo.FCStd")
+_td.saveAs(_ty)
+App.closeDocument(_td.Name)
+_td = App.openDocument(_ty)
+_td.recompute(None, True)
+kontrol("yeniden acinca deger ayni", abs(_td.TKutu.Length.Value - 30) < 1e-9,
+        _td.TKutu.Length)
+App.closeDocument(_td.Name)
+
 print("\n%d gecti, %d basarisiz" % (gecti, basarisiz))
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        "_son_executor.txt"), "w", encoding="utf-8") as _f:
