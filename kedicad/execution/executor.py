@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 import FreeCAD as App
 
 from .. import config, log, yedekler
-from . import baski, dogrulama, islem, kesif, olcum
+from . import baski, dogrulama, islem, kesif, olcum, tablo
 from . import sure as sure_siniri
 
 # Window (seconds) in which running the same code a second time gets
@@ -137,6 +137,14 @@ class CalismaSonucu:
     # Path of the backup taken before the FIRST AI change in this document.
     # Only filled when a backup was actually taken — the panel shows it once.
     yedek: str = ""
+    # Why that backup could not be written. For the user, not for the model.
+    yedek_hatasi: str = ""
+
+    # Pairs of objects the overlap checks had no time for, and what the
+    # background measurement (arka_olcum.py) found out about them later.
+    ertelenen: list = field(default_factory=list)
+    arka: str = ""
+    arka_gecis: int = 0
 
     # The code NEVER RAN: the repeat guard stopped it (see
     # Executor._tekrar_engeli). It must be kept apart from an error — this
@@ -203,6 +211,8 @@ class CalismaSonucu:
                 p.append(d)
         if self.cikti:
             p.append("output:\n" + kirp(self.cikti))
+        if self.arka:
+            p.append(self.arka)
         if not self.basarili:
             p.append("traceback:\n" + self.hata_izi.strip()[-2000:])
         return "\n".join(p)
@@ -585,8 +595,9 @@ class CodeExecutor:
         self._ns: dict = {}
         self._sayac = 0
         self._oturum = "0"
-        # Documents already backed up (doc.Name). ONCE per document.
-        self._yedekli: set[str] = set()
+        # Documents already backed up, see _belge_kimligi. ONCE per document.
+        self._yedekli: set[tuple] = set()
+        self._yedek_hatasi = ""
         self._calisiyor = False
         self._silme_bekliyor = False
         # Repeat guard: code text -> last SUCCESSFUL run time, and the ones
@@ -626,6 +637,13 @@ class CodeExecutor:
 
     # -- backup ------------------------------------------------------------
 
+    @staticmethod
+    def _belge_kimligi(doc) -> tuple:
+        """The name alone is not enough: close A/part.FCStd, open
+        B/part.FCStd, and both are "part". Measured: B got no backup."""
+        return (doc.Name, str(getattr(doc, "Uid", "")),
+                str(getattr(doc, "FileName", "") or ""))
+
     def _yedek_al(self, doc) -> str:
         """Leaves a copy before the FIRST AI change in this document.
 
@@ -634,18 +652,23 @@ class CodeExecutor:
         broken BRep of an imported STEP) and the Ctrl+Z stack may not reach
         back far enough.
 
-        NEVER blocks the work: if the backup fails, it warns and carries on.
+        NEVER blocks the work: if the backup fails, it warns and carries on
+        (`_yedek_hatasi` takes the reason to the panel).
         The document does not need to be saved to be backed up.
         """
+        self._yedek_hatasi = ""
         try:
             ad = doc.Name
+            kimlik = self._belge_kimligi(doc)
         except Exception:
             return ""
-        if ad in self._yedekli:
+        if kimlik in self._yedekli:
             return ""
         # Count it as tried once: retrying a failing backup on every turn
         # would slow every turn down.
-        self._yedekli.add(ad)
+        self._yedekli.add(kimlik)
+        if kimlik[2] and kimlik[:2] + ("",) in self._yedekli:
+            return ""          # the same document, saved for the first time
 
         try:
             yol = yedekler.yeni_yol(ad)
@@ -655,6 +678,7 @@ class CodeExecutor:
             return str(yol)
         except Exception as e:                                   # noqa: BLE001
             log.uyari(f"backup failed ({e}); continuing")
+            self._yedek_hatasi = str(e) or type(e).__name__
             return ""
 
     # -- repeat guard ------------------------------------------------------
@@ -766,6 +790,7 @@ class CodeExecutor:
         except Exception as e:                                   # noqa: BLE001
             log.uyari(f"backup failed ({e}); continuing")
             yedek_yolu = ""
+            self._yedek_hatasi = str(e) or type(e).__name__
 
         onceki = {o.Name for o in doc.Objects}
         bozuk_once = dogrulama.bozuk_ozellikler(doc)
@@ -808,6 +833,7 @@ class CodeExecutor:
                     _asama("exec")
                     doc.recompute()
                     _asama("recompute")
+                    tablo_notu = tablo.duzelt(doc, izleyici.adlar)
             App.closeActiveTransaction(False)          # commit
             basarili, iz = True, ""
         except BaseException:
@@ -842,6 +868,7 @@ class CodeExecutor:
             sure_sn=sure,
             islem_adi=islem_adi,
             yedek=yedek_yolu,
+            yedek_hatasi=self._yedek_hatasi,
             asamalar=asamalar,
         )
 
@@ -870,7 +897,8 @@ class CodeExecutor:
             mevcut = {o.Name for o in doc.Objects}
             sonuc.dokunulan = sorted((izleyici.adlar | set(sonuc.eklenen))
                                      & mevcut)
-            sonuc.uyarilar = self._yumusak_hatalar(doc, sonuc.eklenen, kod)
+            sonuc.uyarilar = (tablo_notu + self._yumusak_hatalar(
+                doc, sonuc.eklenen, kod))
             try:
                 sonuc.dogrulama = dogrulama.dogrula(
                     doc, sonuc.dokunulan, eklenen=sonuc.eklenen,
@@ -879,6 +907,7 @@ class CodeExecutor:
                 # Verification runs on top of a successful job. Failing here
                 # would turn a job that ended well into one that ended badly.
                 log.uyari(f"verification did not run: {e}")
+            sonuc.ertelenen = olcum.ertelenenler()
             log.bilgi(f"{islem_adi} — {sonuc.ozet}")
         else:
             log.hata(f"{islem_adi} failed, transaction rolled back")
