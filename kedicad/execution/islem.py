@@ -1131,7 +1131,7 @@ def agirlik(nesne=None, malzeme: str = "PLA", doluluk: float = 1.0,
     cm3 = hacim / 1000.0 * max(0.0, min(1.0, doluluk))
     gram = cm3 * yog
     # 1.75 mm filament cross-section = pi * 0.875^2 = 2.405 mm2 -> 2.405 cm3/m
-    metre = cm3 / 2.405 * 10.0 / 10.0 if False else cm3 / 0.2405 / 100.0
+    metre = cm3 / 2.405
 
     d = {"hacim_mm3": hacim, "gram": gram, "malzeme": anahtar,
          "metre": metre}
@@ -1309,46 +1309,64 @@ def dizi_dogrusal(nesne=None, adet: int = 3, yon=None, aralik: float = 20.0,
     return d
 
 
-def _en_buyuk_duz_yuz(nesne):
-    """(normal, point) — the widest flat region of the part. None if there is none."""
+def _duz_yuzler(nesne) -> tuple:
+    """([(outward normal, point, area)...], points of the part)."""
     m = _mesh_al(nesne)
     if m is not None:
-        try:
-            segmentler = m.getPlanarSegments(0.01)
-        except Exception:
-            return None
-        if not segmentler:
-            return None
-        en = max(segmentler, key=len)
-        if len(en) < 3:
-            return None
-        try:
-            f = m.Facets[en[0]]
-            n = App.Vector(*f.Normal)
-            p = App.Vector(*f.Points[0])
-            # We preferred the segment largest by area; the facet count is
-            # a good enough proxy (the triangles are roughly the same size).
-            return n.normalize(), p
-        except Exception:
-            return None
+        ucgen = m.Facets
+        yuzler = []
+        for grup in m.getPlanarSegments(0.01):
+            alan = sum(ucgen[i].Area for i in grup)
+            # Every triangle is flat; on a sphere that is not a face.
+            if len(grup) < 2 or alan < 0.01 * m.Area:
+                continue
+            u = ucgen[grup[0]]
+            yuzler.append((App.Vector(*u.Normal), App.Vector(*u.Points[0]),
+                           alan))
+        return yuzler, [p.Vector for p in m.Points]
 
     s = _sekil_al(nesne)
     if s is None:
-        return None
-    duz = []
+        return [], []
+    yuzler = []
     for f in s.Faces:
-        try:
-            if type(f.Surface).__name__ == "Plane":
-                duz.append(f)
-        except Exception:
-            continue
-    if not duz:
-        return None
-    f = max(duz, key=lambda x: x.Area)
+        if type(f.Surface).__name__ == "Plane":
+            u0, u1, v0, v1 = f.ParameterRange
+            # normalAt, not Surface.Axis: the axis of a plane can point INTO
+            # the material. Measured: a plate lying flat was turned over.
+            yuzler.append((f.normalAt((u0 + u1) / 2, (v0 + v1) / 2),
+                           f.CenterOfMass, f.Area))
+    return yuzler, list(s.tessellate(0.1)[0]) if yuzler else []
+
+
+def _en_buyuk_duz_yuz(nesne):
+    """(outward normal, point) of the widest flat side the part can REST on.
+
+    None if there is none. The floor of a box is flat too, but the walls are
+    in the way: a side only counts when the whole part is behind it. Faces in
+    the same plane (four feet) count together. Of equally wide sides the one
+    already facing down wins, so a part that lies well is left alone.
+    """
     try:
-        return App.Vector(f.Surface.Axis).normalize(), f.CenterOfMass
-    except Exception:
+        yuzler, noktalar = _duz_yuzler(nesne)
+    except Exception:                                            # noqa: BLE001
         return None
+    gruplar: list = []
+    for n, p, alan in yuzler:
+        n = App.Vector(n).normalize()
+        for g in gruplar:
+            if g[0].dot(n) > 0.99999 and abs((p - g[1]).dot(n)) < 0.02:
+                g[2] += alan
+                break
+        else:
+            gruplar.append([n, p, alan])
+    gruplar = [g for g in gruplar
+               if all((q - g[1]).dot(g[0]) < 0.05 for q in noktalar)]
+    if not gruplar:
+        return None
+    en = max(g[2] for g in gruplar)
+    n, p, _ = min((g for g in gruplar if g[2] > 0.999 * en), key=lambda g: g[0].z)
+    return n, p
 
 
 def tabana_otur(nesne=None, en_az_destek: bool = False,
