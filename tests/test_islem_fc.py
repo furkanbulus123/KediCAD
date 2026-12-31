@@ -306,8 +306,10 @@ if vd is not None:
     _ortak = _somun.common(_vida).Volume
     kontrol("M8 vida M8 yuvaya GIRIYOR (malzeme ic ice gecmiyor)",
             _ortak < 0.01, _ortak)
-    kontrol("vida-somun kesisimi FreeCAD'i KILITLEMIYOR (< 20 sn)",
-            time.time() - _t < 20, time.time() - _t)
+    # 1.1'de 4 sn, 26.3'te 22-30 sn (FreeCAD'in kendisi). KediCAD bu cifti
+    # pencerede olcmuyor, bkz. olcum._arkaya_mi.
+    kontrol("vida-somun kesisimi FreeCAD'i KILITLEMIYOR (< 60 sn)",
+            time.time() - _t < 60, time.time() - _t)
     s = kos("vida_disi(1, 5, 10)", "asiri hatve")
     kontrol("cap icin asiri kaba hatveyi soyluyor", "too coarse" in s.cikti,
             s.cikti)
@@ -329,6 +331,10 @@ _yaz("       " + s.cikti.strip())
 kontrol("agirlik hesaplandi", "g" in s.cikti and "cm3" in s.cikti, s.cikti)
 kontrol("PLA 50mm kup = ~155 g", "155" in s.cikti, s.cikti)
 kontrol("filament uzunlugu da verildi", "m filament" in s.cikti, s.cikti)
+from kedicad.execution import islem as _isl
+_d = _isl.agirlik(doc.getObject("Kup"), "PLA", yaz=False)
+kontrol("50 mm kup = 52 m filament (125 cm3 / 2.405)",
+        abs(_d["metre"] - 51.98) < 0.1, _d["metre"])
 
 s = kos("agirlik(doc.getObject('Kup'), 'PETG', doluluk=0.2)", "doluluk")
 kontrol("doluluk hesaba katildi", "infill" in s.cikti, s.cikti)
@@ -398,6 +404,59 @@ kontrol("dondurulup oturtuldu", s.basarili and "placed on the bed" in s.cikti,
 kontrol("z tabandan basliyor",
         abs(doc.getObject("YatikKutu").Shape.BoundBox.ZMin) < 0.01,
         doc.getObject("YatikKutu").Shape.BoundBox.ZMin)
+
+
+
+def _oturt(ad, sekil, mesh=False):
+    """-> (tabana degen alan once, sonra), donme acisi."""
+    import MeshPart
+    o = doc.addObject("Mesh::Feature" if mesh else "Part::Feature", ad)
+    if mesh:
+        o.Mesh = MeshPart.meshFromShape(Shape=sekil, LinearDeflection=0.1)
+    else:
+        o.Shape = sekil
+    doc.recompute()
+
+    def taban():
+        m = (o.Mesh.copy() if mesh else
+             MeshPart.meshFromShape(Shape=o.Shape, LinearDeflection=0.1))
+        z = m.BoundBox.ZMin
+        return sum(f.Area for f in m.Facets
+                   if all(abs(p[2] - z) < 0.01 for p in f.Points))
+    once = taban()
+    _isl.tabana_otur(o, yaz=False)
+    doc.recompute()
+    return once, taban(), math.degrees(o.Placement.Rotation.Angle)
+
+
+import math
+_V = App.Vector
+_kap = Part.makeBox(60, 40, 30).cut(Part.makeBox(54, 34, 30, _V(3, 3, 3)))
+_dirsek = Part.makeBox(60, 40, 5).fuse(
+    Part.makeBox(5, 40, 40)).cut(Part.makeCylinder(3, 20, _V(40, 20, -5)))
+_ayakli = Part.makeBox(60, 60, 4, _V(0, 0, 10)).cut(
+    Part.makeBox(30, 30, 2, _V(15, 15, 12)))
+for _x in (0, 50):
+    for _y in (0, 50):
+        _ayakli = _ayakli.fuse(Part.makeBox(10, 10, 10, _V(_x, _y, 0)))
+for _ad, _s in (("Kap", _kap), ("Dirsek", _dirsek.removeSplitter())):
+    for _mesh in (False, True):
+        _o, _sn, _aci = _oturt(_ad + ("Ag" if _mesh else ""), _s, _mesh)
+        kontrol("duzgun duran %s%s CEVRILMIYOR"
+                % (_ad, " (mesh)" if _mesh else ""),
+                abs(_sn - _o) < 1 and _aci < 0.01, (_o, _sn, _aci))
+_ters = _kap.copy()
+_ters.rotate(_V(30, 20, 15), _V(1, 0, 0), 180)
+_o, _sn, _aci = _oturt("KapTers", _ters)
+kontrol("ters duran kap tabanina cevriliyor", abs(_sn - 2400) < 1
+        and _o < 700, (_o, _sn, _aci))
+_o, _sn, _aci = _oturt("Ayakli", _ayakli.removeSplitter())
+kontrol("sonuc parcanin TAMAMININ ustunde durdugu bir yuz",
+        _sn >= 400 - 1, (_o, _sn, _aci))
+_egik = _dirsek.removeSplitter()
+_egik.rotate(_V(), _V(1, 0.3, 0), 37)
+_o, _sn, _aci = _oturt("DirsekEgik", _egik)
+kontrol("egik dirsek 2400 mm2'lik yuzune oturuyor", _sn > 2300, (_o, _sn, _aci))
 
 kure = doc.addObject("Part::Feature", "Kure")
 kure.Shape = Part.makeSphere(20)
