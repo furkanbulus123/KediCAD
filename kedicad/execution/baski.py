@@ -52,6 +52,8 @@ _ALIASES = {"FFF": "FDM", "PLA": "FDM", "RESIN": "SLA", "DLP": "SLA",
             "PBF": "METAL", "SLM": "METAL", "DMLS": "METAL", "PA12": "SLS"}
 
 WALL_BUDGET_S = 1.5        # wall sampling time budget per object
+WALL_MIN_RAYS = 40         # per body, even when the budget is gone
+WALL_SLACK = 0.005         # mm; a 1.2 mm wall is measured as 1.1999
 WALL_RAYS = 400            # rays per object (split across bodies)
 
 # The six axis-aligned "this side down" candidates (text-to-cad measures the
@@ -266,6 +268,12 @@ def walls(m, rays: int = WALL_RAYS, butce: float = WALL_BUDGET_S) -> dict:
 
     `min` is a sampled minimum, not an exhaustive one; `p05` (the thinnest
     5 %) is the robust number to compare with a limit.
+
+    EVERY BODY GETS ITS TURN. The search for small details used to run until
+    the budget was gone, body after body: of 40 balls and one 0.3 mm plate 19
+    were measured, the plate was not, and the part passed. Now all bodies are
+    sampled first and the details share the time that is left. "missed" counts
+    the bodies that still got no measurement.
     """
     t0 = time.perf_counter()
     try:
@@ -274,9 +282,10 @@ def walls(m, rays: int = WALL_RAYS, butce: float = WALL_BUDGET_S) -> dict:
         govdeler = [m]
     govdeler = [g for g in govdeler if g.CountFacets >= 4]
     if not govdeler:
-        return {"bodies": [], "partial": False}
+        return {"bodies": [], "partial": False, "missed": 0}
     toplam_alan = sum(max(g.Area, 1e-9) for g in govdeler)
-    sonuc = {"bodies": [], "partial": False}
+    sonuc = {"bodies": [], "partial": False, "missed": 0}
+    olculen = []
     rnd = random.Random(1)
     for gi, g in enumerate(govdeler):
         d = _arrays(g)
@@ -292,11 +301,13 @@ def walls(m, rays: int = WALL_RAYS, butce: float = WALL_BUDGET_S) -> dict:
             kum = np.cumsum(w)
             secim = sorted({int(np.searchsorted(kum, rnd.random()))
                             for _ in range(n)})
+        rnd.shuffle(secim)      # cut short, it must still cover the whole body
         bb = g.BoundBox
         eps = max(1e-4, 1e-6 * bb.DiagonalLength)
         olcum = []
-        for f in secim:
-            if time.perf_counter() - t0 > butce:
+        for sira, f in enumerate(secim):
+            gecen = time.perf_counter() - t0
+            if gecen > butce and (sira >= WALL_MIN_RAYS or gecen > 3 * butce):
                 sonuc["partial"] = True
                 break
             nv = d["N"][f]
@@ -314,12 +325,18 @@ def walls(m, rays: int = WALL_RAYS, butce: float = WALL_BUDGET_S) -> dict:
             if uz:
                 olcum.append((min(uz) + eps, tuple(float(x) for x in c)))
         if not olcum:
+            sonuc["missed"] += 1
             continue
+        olculen.append((gi, g, d, eps, olcum))
+    for i, (gi, g, d, eps, olcum) in enumerate(olculen):
+        bb = g.BoundBox
         olcum.sort()
         # A small thin detail on a big body is hardly ever hit by the
         # area-weighted rays above (measured: a 1 mm screwdriver tip on a
         # 200 mm tool was reported as 2 mm). A second pass looks for it.
-        ince = _ince_ara(g, d, eps, rnd, t0 + butce)
+        simdi = time.perf_counter()
+        pay = max(0.0, t0 + butce - simdi) / (len(olculen) - i)
+        ince = _ince_ara(g, d, eps, rnd, simdi + pay)
         if ince is not None and ince[0] < olcum[0][0]:
             olcum.insert(0, ince)
         deger = [x for x, _ in olcum]
@@ -372,20 +389,26 @@ def analyse_and_print(m, ad: str, surec="FDM") -> bool:
         satir = (f"{etiket}: p05 {_sayi(b['p05'])} mm, min {_sayi(b['min'])}"
                  f" mm at {_nokta(b['at'])}, median {_sayi(b['median'])} mm "
                  f"({b['samples']} rays)")
-        if b["p05"] < lim["wall_s"]:
+        if b["p05"] < lim["wall_s"] - WALL_SLACK:
             basarisiz = True
             print(f"    FAIL   {satir} — below the {lim['wall_s']} mm "
                   f"minimum wall")
             print(f"           -> thicken the wall near {_nokta(b['at'])} "
                   f"from {_sayi(b['p05'])} mm to >= {lim['wall_s']} mm")
-        elif b["p05"] < lim["wall_u"]:
+        elif b["p05"] < lim["wall_u"] - WALL_SLACK:
             print(f"    REVIEW {satir} — fine where supported, below the "
                   f"{lim['wall_u']} mm unsupported-wall limit")
-        elif b["min"] < lim["wall_s"]:
+        elif b["min"] < lim["wall_s"] - WALL_SLACK:
             print(f"    REVIEW {satir} — one thin spot below "
                   f"{lim['wall_s']} mm; a small detail, check it there")
         else:
             print(f"    PASS   {satir}")
+    if w["missed"] and w["bodies"]:
+        # Not a pass: the thin wall may be in the ones nobody looked at.
+        basarisiz = True
+        print(f"    NOT MEASURED: walls of {w['missed']} of "
+              f"{w['missed'] + len(w['bodies'])} bodies — run print_check on "
+              f"them one by one")
     if w["partial"]:
         print(f"    (wall sampling stopped at the {WALL_BUDGET_S} s budget — "
               f"partial)")
