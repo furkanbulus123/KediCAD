@@ -20,7 +20,7 @@ from PySide import QtCore, QtGui, QtWidgets
 from .. import config, izin, kayitlar, locate, log
 from ..context import serializer
 from ..conversation import ConversationController, _short_num
-from . import renk
+from . import bicim, renk
 from .code_card import CodeCard
 from .ek_seridi import EkSeridi, MesajKutusu, birakilabilir
 
@@ -180,6 +180,11 @@ class SaranEtiket(QtWidgets.QTextEdit):
 
     def setText(self, metin: str) -> None:
         self.setPlainText(metin or "")
+        self._yuksekligi_ayarla()
+
+    def markdown_yaz(self, metin: str) -> None:
+        """Only for the AI's own text; everything else stays plain."""
+        bicim.ciz(self.document(), metin)
         self._yuksekligi_ayarla()
 
     def bicim_ver(self, ton: str = "", italik: bool = False,
@@ -952,8 +957,8 @@ class KediCADPanel(QtWidgets.QWidget):
         # coming anyway. We only show the plain text before the blocks live.
         gorunen = self._canli_metin.split("```")[0].rstrip()
         if len(self._canli_metin.split("```")) > 1:
-            gorunen += "\n… (writing code)"
-        self._canli.setText(gorunen)
+            gorunen += "\n\n… (writing code)"
+        self._canli.markdown_yaz(gorunen)
 
     def _dusunce_parcasi(self, parca: str) -> None:
         if self._dusunce is None:
@@ -1214,7 +1219,9 @@ class KediCADPanel(QtWidgets.QWidget):
     def mesaj_ekle(self, role: str, metin: str) -> None:
         if role == "user":
             self._takip = True      # they just sent it and want the answer
-        e = SaranEtiket(metin)
+        e = SaranEtiket("" if role == "ai" else metin)
+        if role == "ai":
+            e.markdown_yaz(metin)
         e.bicim_ver(_TON.get(role, ""), kalin=(role == "user"))
         self._ekle(e)
 
