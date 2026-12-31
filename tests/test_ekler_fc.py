@@ -42,7 +42,7 @@ def kontrol(ad, kosul, ek=""):
 
 from PySide import QtCore, QtGui, QtWidgets
 
-app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(["t"])
+app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
 
 from kedicad import config, ekler, izin
 from kedicad.transport import codex as _cx
