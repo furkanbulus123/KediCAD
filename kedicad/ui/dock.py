@@ -1181,6 +1181,11 @@ class KediCADPanel(QtWidgets.QWidget):
             self.mesaj_ekle("sistem",
                             "Backup saved before the first change "
                             "(KediCAD menu → Backups).")
+        if getattr(sonuc, "yedek_hatasi", ""):
+            self.mesaj_ekle("sistem",
+                            "warning: this document could NOT be backed up "
+                            f"({sonuc.yedek_hatasi}). Save a copy yourself "
+                            "before you go on.")
         if sonuc.cikti:
             self.mesaj_ekle("sistem", sonuc.cikti)
         for u in sonuc.uyarilar:
@@ -1249,8 +1254,12 @@ class KediCADPanel(QtWidgets.QWidget):
 
     def _tam_oto(self, acik: bool) -> None:
         self.mesaj_ekle("sistem", (
+            # The Addon Index asks for this warning in the panel itself; a
+            # tooltip does not count.
             "Full-auto is on: the AI runs its code without asking, until the "
-            "job is done. Press Full-auto again to stop." if acik else
+            "job is done. Nobody checks that code first, and it runs with "
+            "your full permissions: it can reach your files, programs and "
+            "network. Press Full-auto again to stop." if acik else
             "Full-auto is off: code runs when you press Run."))
         self.ctl.full_auto_ayarla(acik)
 
