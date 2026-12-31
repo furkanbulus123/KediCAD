@@ -71,6 +71,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import uuid
 from dataclasses import dataclass, field
 
@@ -98,6 +99,48 @@ def _brief_yolu():
     user's private global CLAUDE.md), so the file is passed by path.
     """
     return config.calisma_dizini() / "CLAUDE.md"
+
+
+# What the CLI says -> what the user can do about it. `/login` is a command of
+# the terminal program; typed into the panel it does nothing.
+_GIRIS_YOK = "Claude Code is not signed in."
+_HATA_YARDIMI = (
+    (re.compile(r"not logged in|/login|oauth token|invalid api key"
+                r"|authentication_error|invalid authentication", re.I),
+     _GIRIS_YOK + " Open a terminal, run  claude , sign in there, then send "
+     "your message again."),
+    (re.compile(r"no conversation found", re.I),
+     "Claude Code no longer has this chat on this computer, so it cannot be "
+     "continued. Press New chat and describe what you need; your document is "
+     "not affected."),
+    (re.compile(r"connection error|unable to connect|econnre|enotfound"
+                r"|etimedout|fetch failed|network error", re.I),
+     "Could not reach Anthropic. Check your internet connection (or proxy) "
+     "and send your message again."),
+)
+
+
+def _hata_metni(nesne: dict, metin: str) -> str:
+    """Why the turn failed, in words the user can act on.
+
+    The reason is in `result` for some failures and only in `errors` for
+    others (measured: a chat the CLI cannot find); reading `result` alone
+    showed "unknown error". The CLI's own words always stay visible.
+    """
+    hatalar = nesne.get("errors") or []
+    if not isinstance(hatalar, list):
+        hatalar = [hatalar]
+    ham = (metin or "\n".join(
+        str(h.get("message") or h) if isinstance(h, dict) else str(h)
+        for h in hatalar)).strip()
+    if not ham:
+        tur = str(nesne.get("subtype") or "").replace("_", " ")
+        return (f"Claude Code stopped without giving a reason ({tur})." if tur
+                else "Claude Code stopped without giving a reason.")
+    for desen, yardim in _HATA_YARDIMI:
+        if desen.search(ham):
+            return f"{yardim}\n({ham})"
+    return ham
 
 
 @dataclass
@@ -250,6 +293,7 @@ class KaliciTransport(ClaudeTransport):
 
         self._proc.satir.connect(self._satir_geldi)
         self._proc.bitti.connect(self._bitti)
+        self._proc.baslatilamadi.connect(self._baslatilamadi)
 
         # SILENCE clock. Reset on every stdout line, so what is measured is
         # not "total time" but "when did it last make a sound". A clock that
@@ -372,6 +416,8 @@ class KaliciTransport(ClaudeTransport):
                 exe = locate.claude_exe()
                 self._proc.baslat(str(exe), self._argv(),
                                   str(config.calisma_dizini()))
+                if not self._mesgul:
+                    return          # did not start; already reported
             else:
                 self.asama.emit("istek gonderildi")
 
@@ -405,6 +451,17 @@ class KaliciTransport(ClaudeTransport):
             return
 
         self._saat.start(config.zaman_asimi() * 1000)
+
+    def _baslatilamadi(self, mesaj: str) -> None:
+        """The program could not be started, so `_bitti` will never come.
+
+        Without this the panel stayed busy for ever: Cancel and the clock
+        only kill a process, and there was none.
+        """
+        if self._mesgul:
+            self._turu_iptal_et(f"could not start Claude Code: {mesaj}\n"
+                                f"Check that  claude --version  works in a "
+                                f"terminal, then send your message again.")
 
     def _turu_iptal_et(self, aciklama: str) -> None:
         self._saat.stop()
@@ -509,6 +566,12 @@ class KaliciTransport(ClaudeTransport):
                 self.asama.emit("istek gonderildi")
             elif alt == "status" and m.get("status") == "compacting":
                 self.asama.emit("baglam ozetleniyor")
+            elif alt == "api_retry":
+                # Up to 10 tries, minutes in all; it looked like thinking.
+                neden = ("no connection" if m.get("error_status") is None
+                         else f"server error {m['error_status']}")
+                self.asama.emit(f"{neden}, retry {m.get('attempt', '?')}"
+                                f"/{m.get('max_retries', '?')}")
             elif alt == "compact_boundary":
                 self._ozetleme = _ozetleme_bilgisi(m)
         elif tip == "stream_event":
@@ -595,6 +658,11 @@ class KaliciTransport(ClaudeTransport):
 
         # It died MID-TURN: cancel, timeout or crash.
         self._mesgul = False
+        if self._ilk_tur:
+            # Nothing was answered yet. The CLI may already have written this
+            # id down, and then refuses it for good: "Session ID ... is
+            # already in use" on every message until New chat.
+            self._oturum = str(uuid.uuid4())
         self.durum_degisti.emit("bosta")
 
         if self._zaman_asti:
@@ -657,6 +725,10 @@ class KaliciTransport(ClaudeTransport):
                     kullanim.items(),
                     key=lambda kv: (kv[1] or {}).get("outputTokens", 0))[0]
 
+        aciklama = _hata_metni(nesne, metin) if hata_mi else ""
+        if aciklama.startswith(_GIRIS_YOK) and self._proc.calisiyor_mu():
+            self._proc.oldur()      # a new one will read the new sign-in
+
         kul = nesne.get("usage") or {}
 
         def _t(ad: str) -> int:
@@ -679,6 +751,6 @@ class KaliciTransport(ClaudeTransport):
             tk_son_istem=self._tk_son_istem,
             ozetleme=self._ozetleme,
             sure_ms=int(nesne.get("duration_ms", 0) or 0),
-            aciklama=("" if not hata_mi else (metin or "unknown error")),
+            aciklama=aciklama,
             ham=nesne,
         ))
