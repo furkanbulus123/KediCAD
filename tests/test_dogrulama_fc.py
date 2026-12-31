@@ -318,8 +318,9 @@ for _i, (_ad, _s1, _s2, _bek) in enumerate(_haller):
 _degen_a = _nesne("OnKabulA", _Part.makeBox(10, 10, 10, _V(600, 0, 0)))
 _degen_b = _nesne("OnKabulB", _Part.makeBox(10, 10, 10, _V(610, 0, 0)))
 _dd = _olcum._cift_olc(_degen_a, _degen_b)
+_kesit = _degen_a.Shape.section(_degen_b.Shape)
 kontrol("ON KABUL: degen kati ciftinde section GERCEKTEN uzunluk veriyor",
-        _dd["kesit_uzunluk"] > 1.0, _dd["kesit_uzunluk"])
+        sum(e.Length for e in _kesit.Edges) > 1.0)
 kontrol("...ama hukum yine de 'touching'", _dd["hukum"] == "touching",
         _dd["hukum"])
 
@@ -327,8 +328,8 @@ bolum("cakisma_kontrol — toplu tarama ve raporu")
 _r = _olcum.cakisma_kontrol(_degen_a, _degen_b, yaz=False)
 kontrol("degme raporda GECIS diye gecmiyor", not _r["gecisler"],
         _r["gecisler"])
-kontrol("rapor 'ICINDEN GECEN CIFT YOK' diyor",
-        "NO INTERSECTING PAIRS" in _r["satir"], _r["satir"])
+kontrol("iki nesne sorulunca CEVAP satiri yaziliyor",
+        "touching (0 mm) — does NOT pass through" in _r["satir"], _r["satir"])
 _gecen_a = _nesne("GecenA", _Part.makeBox(20, 20, 20, _V(200, 200, 0)))
 _gecen_b = _nesne("GecenB", _Part.makeBox(20, 20, 20, _V(210, 200, 0)))
 _r2 = _olcum.cakisma_kontrol(_gecen_a, _gecen_b, yaz=False)
@@ -1009,6 +1010,182 @@ _d3 = _olcum._cift_olc(_oa, _oc)
 kontrol("varsayilan yol mesafeyi hala olcuyor (check_overlap)",
         _d3["hukum"] == "apart" and abs(_d3["mesafe"] - 40) < 1e-6, _d3.get("satir"))
 App.closeDocument(_hd.Name)
+
+bolum("olculemeyen cift TEMIZ sayilmiyor (0.8.4)")
+import Mesh
+_md = App.newDocument("OlculemeyenTest")
+
+
+def _kati(ad, x, boy=10):
+    o = _md.addObject("Part::Feature", ad)
+    o.Shape = Part.makeBox(boy, 10, 10, App.Vector(x, 0, 0))
+    return o
+
+
+def _ag(ad, x):
+    o = _md.addObject("Mesh::Feature", ad)
+    m = Mesh.createBox(10, 10, 10)
+    m.translate(x, 5, 5)
+    o.Mesh = m
+    return o
+
+
+_m1, _m2, _m3 = _ag("Ag1", 1005), _ag("Ag2", 1008), _ag("Ag3", 1100)
+_md.recompute()
+_r = _olcum.cakisma_kontrol(_m1, _m2, _m3, yaz=False)
+kontrol("ic ice iki mesh bulunuyor (700 mm3)",
+        len(_r["gecisler"]) == 1 and not _r["calismayan"]
+        and abs(_r["gecisler"][0]["hacim"] - 700) < 7, _r["satir"])
+_r = _olcum.cakisma_kontrol(_m1, _m2, yaz=False)
+kontrol("ic ice iki mesh: uydurma mesafe yok",
+        "INTERSECTS" in _r["satir"] and "mm apart" not in _r["satir"],
+        _r["satir"])
+_r = _olcum.cakisma_kontrol(_m1, _m3, yaz=False)
+kontrol("ayri iki mesh: gecmiyor, mesafe var",
+        "does NOT pass through" in _r["satir"] and "mm apart" in _r["satir"],
+        _r["satir"])
+import MeshPart
+_V3 = App.Vector
+_buyuk = Part.makeBox(40, 40, 20)
+_delikli = _buyuk.cut(Part.makeCylinder(10, 20, _V3(20, 20, 0)))
+for _ad, _s1, _s2, _bek in (
+        ("tam gomulu", _buyuk, Part.makeBox(5, 5, 5, _V3(10, 10, 10)), 1),
+        ("capraz cubuk", Part.makeBox(100, 10, 10),
+         Part.makeBox(10, 100, 10, _V3(45, -45, 0)), 1),
+        ("1 mm batan sivri uc", _buyuk,
+         Part.makeCone(3, 0, 5, _V3(20, 20, 24), _V3(0, 0, -1)), 1),
+        ("0.5 mm siki mil", _delikli,
+         Part.makeCylinder(10.5, 20, _V3(20, 20, 0)), 1),
+        ("ayni capta mil ve delik", _delikli,
+         Part.makeCylinder(10, 20, _V3(20, 20, 0)), 0),
+        ("ustune konan kutu", _buyuk,
+         Part.makeBox(5, 5, 5, _V3(5, 5, 20)), 0),
+        ("ic boslukta duran top", _buyuk.cut(
+            Part.makeBox(30, 30, 16, _V3(5, 5, 2))),
+         Part.makeSphere(6, _V3(20, 20, 10)), 0)):
+    for _tur in ("mesh", "kati"):
+        _x = _md.addObject("Mesh::Feature", "Bir")
+        _x.Mesh = MeshPart.meshFromShape(Shape=_s1, LinearDeflection=0.1)
+        _y = _md.addObject("Mesh::Feature" if _tur == "mesh"
+                           else "Part::Feature", "Iki")
+        if _tur == "mesh":
+            _y.Mesh = MeshPart.meshFromShape(Shape=_s2, LinearDeflection=0.1)
+        else:
+            _y.Shape = _s2
+        _d = _olcum._cift_olc(_x, _y)
+        _g = _s1.common(_s2).Volume
+        kontrol("mesh x %s, %s: %s" % (_tur, _ad, "geciyor" if _bek else
+                                       "gecmiyor"),
+                bool(_d["gecis"]) == bool(_bek) and not _d.get("calismadi")
+                and (not _bek or abs(_d["hacim"] - _g) < 0.12 * _g),
+                (_g, _d["satir"]))
+        _md.removeObject(_x.Name)
+        _md.removeObject(_y.Name)
+_k = _md.addObject("Part::Feature", "Asil")
+_k.Shape = Part.makeCylinder(8, 20, _V3(0, 300, 0))
+_x = _md.addObject("Mesh::Feature", "AsilinSTLi")
+_x.Mesh = MeshPart.meshFromShape(Shape=_k.Shape, LinearDeflection=0.1)
+_rap = dg.dogrula(_md, ["Asil", "AsilinSTLi"])
+kontrol("parcanin kendi STL kopyasi yanlis alarm degil",
+        not any(b.tur == "intersects" for b in _rap.bulgular)
+        and any("mesh copy" in x for x in _rap.olcumler),
+        [str(b) for b in _rap.bulgular] + _rap.olcumler)
+_rap = dg.dogrula(_md, ["Ag1"])
+kontrol("otomatik tarama mesh komsuyu BULUYOR",
+        [b.tur for b in _rap.bulgular].count("intersects") == 1,
+        [str(b) for b in _rap.bulgular])
+_rap = dg.dogrula(_md, ["Ag3"])
+kontrol("uzaktaki mesh icin bulgu yok",
+        not any(b.tur == "intersects" for b in _rap.bulgular), _rap.atlanan)
+_acik = _md.addObject("Mesh::Feature", "AcikAg")
+_acik.Mesh = Mesh.Mesh([f.Points for f in _m1.Mesh.Facets[:-1]])
+_r = _olcum.cakisma_kontrol(_acik, _m2, yaz=False)
+kontrol("acik mesh: NOT RUN ve sebebi",
+        "NOT RUN" in _r["satir"] and "open mesh" in _r["satir"], _r["satir"])
+_md.removeObject("AcikAg")
+
+
+class _PatlayanSekil:
+    """common() patlayan bir kati (OCC'nin bozuk STEP'te yaptigi)."""
+
+    def __init__(self, s):
+        self._s = s
+
+    def __getattr__(self, ad):
+        return getattr(self._s, ad)
+
+    def common(self, _):
+        raise RuntimeError("BOPAlgo hata")
+
+
+_k1, _k2, _k3 = _kati("K1", 0), _kati("K2", 5), _kati("K3", 500)
+_md.recompute()
+_asil_sekil = _olcum._dunya_sekli
+_olcum._dunya_sekli = lambda o: (_PatlayanSekil(_asil_sekil(o))
+                                 if o.Name in ("K1", "K2") else _asil_sekil(o))
+try:
+    _r = _olcum.cakisma_kontrol(_k1, _k2, yaz=False)
+    kontrol("patlayan common: 'does NOT pass through' DEMIYOR",
+            "NOT RUN" in _r["satir"] and "does NOT" not in _r["satir"]
+            and _r["calismayan"], _r["satir"])
+    _r = _olcum.cakisma_kontrol(_k1, _k2, _k3, yaz=False)
+    kontrol("patlayan common: toplu rapor da temiz demiyor",
+            "NO INTERSECTING" not in _r["satir"] and "NOT RUN" in _r["satir"],
+            _r["satir"])
+    _rap = dg.dogrula(_md, ["K1"])
+    kontrol("patlayan common: otomatik tarama soyluyor",
+            any("could not intersect" in " ".join(str(x).split())
+                for x in _rap.atlanan), _rap.atlanan)
+finally:
+    _olcum._dunya_sekli = _asil_sekil
+
+bolum("mesafe yalniz iki nesne sorulunca olculuyor (hiz)")
+_sayac = []
+_asil_cift = _olcum._cift_olc
+_olcum._cift_olc = lambda *a, **k: (_sayac.append(k.get("mesafe_olc")),
+                                    _asil_cift(*a, **k))[1]
+try:
+    _r3 = _olcum.cakisma_kontrol(_k1, _k2, _k3, yaz=False)
+    _r2 = _olcum.cakisma_kontrol(_k1, _k3, yaz=False)
+finally:
+    _olcum._cift_olc = _asil_cift
+kontrol("uc nesnede mesafe istenmiyor, ikide isteniyor",
+        _sayac == [False, True], _sayac)
+kontrol("uzak iki nesnenin araligi hala yaziliyor",
+        "490.0 mm apart" in _r2["satir"] or "490 mm apart" in _r2["satir"],
+        _r2["satir"])
+kontrol("kesisen cift hacmiyle bulunuyor", len(_r3["gecisler"]) == 1
+        and abs(_r3["gecisler"][0]["hacim"] - 500) < 1e-3, _r3["satir"])
+
+bolum("measure: dik parcaya TILTED demiyor")
+
+
+def _olcu(sekil):
+    o = _md.addObject("Part::Feature", "Olculen")
+    o.Shape = sekil
+    return _olcum.olc(o, yaz=False)
+
+
+_sil = Part.makeCylinder(10, 30)
+_L = Part.makeBox(60, 5, 20).fuse(Part.makeBox(5, 40, 20)).removeSplitter()
+for _ad, _s in (("silindir", _sil), ("koni", Part.makeCone(10, 4, 30)),
+                ("kure", Part.makeSphere(8)), ("kutu", Part.makeBox(5, 20, 60)),
+                ("dik L profil", _L), ("simit", Part.makeTorus(20, 4))):
+    _d = _olcu(_s)
+    kontrol("dik %s: TILTED yok" % _ad, not _d.get("yatik"), _d.get("satir"))
+_s = _sil.copy()
+_s.rotate(App.Vector(), App.Vector(1, 0, 0), 30)
+_d = _olcu(_s)
+kontrol("30 derece yatik silindir: TILTED ve gercek olcu 30x20x20",
+        _d.get("yatik") and all(abs(x - y) < 0.01 for x, y in zip(
+            sorted(_d["kendi_boy"]), (20, 20, 30))), _d.get("satir"))
+_s = Part.makeBox(5, 20, 60)
+_s.rotate(App.Vector(), App.Vector(1, 1, 0), 25)
+_d = _olcu(_s)
+kontrol("yatik kutu hala TILTED",
+        _d.get("yatik") and all(abs(x - y) < 0.01 for x, y in zip(
+            sorted(_d["kendi_boy"]), (5, 20, 60))), _d.get("satir"))
+App.closeDocument(_md.Name)
 
 _yaz("")
 _yaz("=" * 70)
