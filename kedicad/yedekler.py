@@ -15,7 +15,6 @@ from __future__ import annotations
 import datetime
 import re
 import shutil
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -58,7 +57,12 @@ def yeni_yol(belge: str) -> Path:
     """Path for a new backup of this document (its folder is created)."""
     d = config.yedek_dizini() / belge
     d.mkdir(parents=True, exist_ok=True)
-    return d / f"{belge}_{time.strftime(_DAMGA)}.FCStd"
+    an = datetime.datetime.now()
+    # Two documents called "part" within one second: the second backup used to
+    # overwrite the first.
+    while (yol := d / f"{belge}_{an.strftime(_DAMGA)}.FCStd").exists():
+        an += datetime.timedelta(seconds=1)
+    return yol
 
 
 def listele(belge: str = "", kok: "Path | None" = None) -> list:
