@@ -355,6 +355,13 @@ try:
     kontrol("panel dar kalabiliyor", p.minimumSizeHint().width() <= 400,
             p.minimumSizeHint().width())
     _yaz("       panel asgari genislik: %d px" % p.minimumSizeHint().width())
+    _yazilan = []
+    p.mesaj_ekle = lambda r, m: _yazilan.append(m)
+    p._tam_oto(True)
+    p._tam_oto(False)
+    kontrol("Full-auto uyarisi panelin ICINDE: denetimsiz kod, tam yetki",
+            "Nobody checks that code" in _yazilan[0]
+            and "full permissions" in _yazilan[0], _yazilan)
     kontrol("izin metni Full-auto'yu soyluyor",
             "Full-auto" in izin.soru_metni())
     mw.close()
